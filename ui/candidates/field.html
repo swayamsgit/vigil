@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Vigil · field</title>
+<style>
+  html,body{margin:0;height:100%;background:#04060a;overflow:hidden}
+  canvas{display:block;width:100%;height:100%}
+  .ro{position:fixed;font:11.5px ui-monospace,Menlo,monospace;letter-spacing:.22em;text-transform:uppercase;color:#5d7182}
+  #t{left:44px;top:36px} #t b{display:block;font-size:24px;letter-spacing:.5em;color:#eaf3fa;font-weight:400}
+  #t span{display:block;margin-top:10px;letter-spacing:.28em;color:#4d6373}
+  #v{right:44px;top:36px;text-align:right} #v b{display:block;font-size:18px;letter-spacing:.34em;color:#8fd8d6}
+  #v span{display:block;margin-top:10px;color:#4d6373}
+  #s{left:44px;bottom:36px;line-height:2.2} #s em{color:#dce9f2;font-style:normal}
+</style></head>
+<body><canvas id="c"></canvas>
+<div class="ro" id="t"><b>VIGIL</b><span>one beat every 10 ms · deadline 20 ms</span></div>
+<div class="ro" id="v"><b id="vb">HELD</b><span id="vs">every beat inside the deadline</span></div>
+<div class="ro" id="s"><div>stop <em id="lat">–</em> · worst <em id="wl">–</em> · beats <em id="bt">–</em></div></div>
+<script>
+/* A field of turbulence with a shape inside it that never breaks step.
+ * The shells are emitted from the guest's own tick counter, so if the loop
+ * ever missed a beat the spacing would break. Nothing here is decoration. */
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=cv.clientWidth;H=cv.clientHeight;
+  cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);}
+addEventListener('resize',resize);
+
+let T={ticks:4120,uptime:41.2,hog:94,vision:2,stops:2,lat:4.62,wl:6.11,misses:0,deadline:20};
+let sm={hog:0,core:0};
+async function poll(){try{const j=await(await fetch('/telemetry.json',{cache:'no-store'})).json();
+  T.ticks=j.loop.ticks;T.uptime=j.uptime_s;T.hog=j.adaptive.hog_cpu_pct;T.vision=j.adaptive.vision_state;
+  T.stops=j.decisions.stops;T.lat=j.stop.last_ms;T.wl=j.stop.worst_ms;T.misses=j.decisions.deadline_misses;
+  T.deadline=j.stop.deadline_ms;}catch(e){}}
+
+/* turbulence: particles in a slow vortex, agitated by the load */
+const N=260, P=[];
+for(let i=0;i<N;i++)P.push({a:Math.random()*Math.PI*2,r:0.18+Math.random()*0.95,
+  s:0.06+Math.random()*0.22,w:0.5+Math.random()*1.6,ph:Math.random()*6.28});
+
+function draw(now){
+  const t=now/1000;
+  sm.hog+=(T.hog-sm.hog)*0.05;
+  const load=Math.min(1,sm.hog/100);
+  sm.core+=((T.stops?1:0)-sm.core)*0.06;
+
+  ctx.globalCompositeOperation='source-over';
+  const bg=ctx.createRadialGradient(W*0.5,H*0.5,H*0.04,W*0.5,H*0.5,Math.max(W,H)*0.75);
+  bg.addColorStop(0,'#0a1017');bg.addColorStop(0.55,'#05080c');bg.addColorStop(1,'#03050a');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+
+  const cx=W*0.5, cy=H*0.5, R=Math.min(W,H)*0.46;
+  ctx.globalCompositeOperation='lighter';
+
+  /* the storm: batched into alpha buckets so it stays cheap to draw */
+  const buckets=[[],[],[],[],[]];
+  for(const p of P){
+    p.a+=p.s*(0.35+2.6*load)/60; p.r+=Math.sin(t*p.w+p.ph)*0.0006;
+    const rr=p.r*R*(1+0.10*load*Math.sin(t*2.1+p.ph));
+    const x=cx+Math.cos(p.a)*rr, y=cy+Math.sin(p.a)*rr*0.62;
+    const len=(4+26*load)*(0.4+0.9*Math.abs(Math.sin(p.ph+t)));
+    const x2=x+Math.cos(p.a+1.57)*len, y2=y+Math.sin(p.a+1.57)*len*0.62;
+    const b=Math.min(4,Math.floor((0.35+0.65*Math.abs(Math.sin(p.ph*3+t*0.7)))*5));
+    buckets[b].push(x,y,x2,y2);
+  }
+  for(let b=0;b<5;b++){
+    const arr=buckets[b]; if(!arr.length) continue;
+    ctx.strokeStyle=`rgba(96,156,214,${(0.05+0.20*load)*(0.35+b*0.24)})`;
+    ctx.lineWidth=1.0+1.4*load;
+    ctx.beginPath();
+    for(let i=0;i<arr.length;i+=4){ ctx.moveTo(arr[i],arr[i+1]); ctx.lineTo(arr[i+2],arr[i+3]); }
+    ctx.stroke();
+  }
+
+  /* the shape: one shell per 100 ms of the loop's own clock, evenly spaced */
+  const per=10;                       /* 10 ticks of 10 ms = one shell every 100 ms */
+  const phase=(T.ticks%per)/per;
+  for(let k=0;k<9;k++){
+    const age=((k+phase)/9);
+    const rr=R*(0.16+age*0.92);
+    const fade=Math.pow(1-age,1.7);
+    const g=ctx.createRadialGradient(cx,cy,rr*0.94,cx,cy,rr*1.06);
+    g.addColorStop(0,'rgba(70,200,220,0)');
+    g.addColorStop(0.5,`rgba(140,238,246,${0.30*fade})`);
+    g.addColorStop(1,'rgba(70,200,220,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(cx,cy,rr*1.06,rr*0.68,0,0,6.2832);ctx.fill();
+  }
+
+  /* the reserved core: light that the storm does not enter */
+  const cg=ctx.createRadialGradient(cx,cy,2,cx,cy,R*0.30);
+  cg.addColorStop(0,'rgba(226,250,255,0.55)');
+  cg.addColorStop(0.35,'rgba(120,220,235,0.22)');
+  cg.addColorStop(1,'rgba(60,140,170,0)');
+  ctx.fillStyle=cg;ctx.beginPath();ctx.ellipse(cx,cy,R*0.30,R*0.20,0,0,6.2832);ctx.fill();
+
+  /* a stop lands: one cold shock, and the core holds */
+  if(sm.core>0.02){
+    ctx.fillStyle=`rgba(150,240,255,${0.10*sm.core})`;
+    ctx.beginPath();ctx.ellipse(cx,cy,R*0.34,R*0.23,0,0,6.2832);ctx.fill();
+  }
+  ctx.globalCompositeOperation='source-over';
+
+  document.getElementById('lat').textContent=T.lat.toFixed(2)+' ms';
+  document.getElementById('wl').textContent=T.wl.toFixed(2)+' ms';
+  document.getElementById('bt').textContent=T.ticks;
+  requestAnimationFrame(draw);
+}
+resize();
+const STATIC = location.search.indexOf('static') >= 0;
+if (STATIC) { sm.hog = T.hog; draw(1200); }
+else { poll(); setInterval(poll,120); requestAnimationFrame(draw); }
+</script></body></html>

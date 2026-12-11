@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Vigil · gate</title>
+<style>html,body{margin:0;height:100%;background:#03050a;overflow:hidden}canvas{display:block;width:100%;height:100%}
+.ro{position:fixed;font:11.5px ui-monospace,Menlo,monospace;letter-spacing:.22em;text-transform:uppercase;color:#5d7182}
+#t{left:44px;top:36px}#t b{display:block;font-size:24px;letter-spacing:.5em;color:#eaf3fa;font-weight:400}
+#t span{display:block;margin-top:10px;color:#4d6373}#v{right:44px;top:36px;text-align:right}
+#v b{display:block;font-size:18px;letter-spacing:.34em;color:#9fe0c8}#s{left:44px;bottom:36px;line-height:2.2}
+#s em{color:#dce9f2;font-style:normal}</style></head>
+<body><canvas id="c"></canvas>
+<div class="ro" id="t"><b>VIGIL</b><span>a beat crosses the gate every 10 ms</span></div>
+<div class="ro" id="v"><b>HELD</b><span id="vs">nothing crossed late</span></div>
+<div class="ro" id="s"><div>last stop <em id="lat">–</em> · worst <em id="wl">–</em> · beats <em id="bt">–</em></div></div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=cv.clientWidth;H=cv.clientHeight;
+ cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);}
+addEventListener('resize',resize);
+let T={ticks:4120,hog:94,stops:2,lat:4.62,wl:6.11,misses:0,deadline:20};
+let sm={hog:0};
+function draw(now){
+  const t=now/1000;
+  sm.hog+=(T.hog-sm.hog)*0.06;
+  const load=Math.min(1,sm.hog/100);
+  ctx.globalCompositeOperation='source-over';
+  const bg=ctx.createLinearGradient(0,0,W,0);
+  bg.addColorStop(0,'#05080d');bg.addColorStop(0.5,'#070b12');bg.addColorStop(1,'#04060b');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+  ctx.globalCompositeOperation='lighter';
+  const y=H*0.5, x0=W*0.10, gateX=W*0.78;
+  for(let i=0;i<90;i++){
+    const ph=i*1.7, rr=H*0.06+(i%17)*(H*0.028);
+    const a=t*(0.4+2.2*load)+ph;
+    const x=x0+Math.cos(a)*(rr*0.5+load*30), yy=y+Math.sin(a*1.3+ph)*(rr*0.5+load*40);
+    ctx.fillStyle='rgba(70,120,180,'+(0.03+0.10*load)+')';
+    ctx.beginPath();ctx.arc(x,yy,1.2+1.4*load,0,6.2832);ctx.fill();
+  }
+  const per=2, phase=(T.ticks%per)/per;
+  for(let k=0;k<7;k++){
+    const u=((k+phase)/7);
+    const x=x0+(gateX-x0)*u;
+    const fade=Math.sin(Math.PI*Math.min(1,u*1.05))*0.9;
+    const g=ctx.createRadialGradient(x,y,1,x,y,H*0.075);
+    g.addColorStop(0,'rgba(235,255,250,'+(1.15*fade)+')');
+    g.addColorStop(0.35,'rgba(110,245,215,'+(0.55*fade)+')');
+    g.addColorStop(1,'rgba(40,140,140,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,H*0.075,0,6.2832);ctx.fill();
+  }
+  const closing=Math.pow(1-phase,3);
+  const gap=H*0.16*(0.35+0.65*closing);
+  const gg=ctx.createLinearGradient(0,y-gap,0,y+gap);
+  gg.addColorStop(0,'rgba(120,240,220,0)');
+  gg.addColorStop(0.5,'rgba(210,255,248,0.75)');
+  gg.addColorStop(1,'rgba(120,240,220,0)');
+  ctx.fillStyle=gg;ctx.fillRect(gateX-2,y-gap,4,gap*2);
+  const hg=ctx.createLinearGradient(gateX-60,0,gateX+60,0);
+  hg.addColorStop(0,'rgba(90,220,200,0)');
+  hg.addColorStop(0.5,'rgba(160,255,235,'+(0.22+0.30*closing)+')');
+  hg.addColorStop(1,'rgba(90,220,200,0)');
+  ctx.fillStyle=hg;ctx.fillRect(gateX-60,y-H*0.30,120,H*0.60);
+  if(T.stops){
+    const sg=ctx.createLinearGradient(0,y-H*0.30,0,y+H*0.30);
+    sg.addColorStop(0,'rgba(255,220,140,0)');
+    sg.addColorStop(0.5,'rgba(255,214,120,0.16)');
+    sg.addColorStop(1,'rgba(255,220,140,0)');
+    ctx.fillStyle=sg;ctx.fillRect(gateX-1,y-H*0.30,2,H*0.60);
+  }
+  ctx.globalCompositeOperation='source-over';
+  document.getElementById('lat').textContent=T.lat.toFixed(2)+' ms';
+  document.getElementById('wl').textContent=T.wl.toFixed(2)+' ms';
+  document.getElementById("bt").textContent=T.ticks; document.title=cv.width+"x"+cv.height+" op="+ctx.globalCompositeOperation;
+}
+resize();
+if(location.search.indexOf('static')>=0){sm.hog=T.hog;draw(1000);}
+else{(function loop(n){draw(n);requestAnimationFrame(loop);})(0);}
+</script></body></html>

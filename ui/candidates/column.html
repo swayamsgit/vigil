@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Vigil · column</title>
+<style>html,body{margin:0;height:100%;background:#03050a;overflow:hidden}canvas{display:block;width:100%;height:100%}
+.ro{position:fixed;font:11.5px ui-monospace,Menlo,monospace;letter-spacing:.22em;text-transform:uppercase;color:#5d7182}
+#t{left:44px;top:36px}#t b{display:block;font-size:24px;letter-spacing:.5em;color:#eaf3fa;font-weight:400}
+#t span{display:block;margin-top:10px;color:#4d6373}#v{right:44px;top:36px;text-align:right}
+#v b{display:block;font-size:18px;letter-spacing:.34em;color:#a9d8ff}#s{left:44px;bottom:36px;line-height:2.2}
+#s em{color:#dce9f2;font-style:normal}</style></head>
+<body><canvas id="c"></canvas>
+<div class="ro" id="t"><b>VIGIL</b><span>reserved cpu · 25% · untouchable</span></div>
+<div class="ro" id="v"><b>HELD</b><span id="vs">the column is never interrupted</span></div>
+<div class="ro" id="s"><div>last stop <em id="lat">–</em> · worst <em id="wl">–</em> · beats <em id="bt">–</em></div></div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=cv.clientWidth;H=cv.clientHeight;
+ cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);}
+addEventListener('resize',resize);
+let T={ticks:4120,hog:94,stops:2,lat:4.62,wl:6.11,misses:0,deadline:20};
+let sm={hog:0};
+const M=340,P=[];
+for(let i=0;i<M;i++)P.push({x:Math.random(),y:Math.random(),v:0.02+Math.random()*0.10,ph:Math.random()*6.28});
+function draw(now){
+  const t=now/1000;
+  sm.hog+=(T.hog-sm.hog)*0.06;
+  const load=Math.min(1,sm.hog/100);
+  ctx.globalCompositeOperation='source-over';
+  const bg=ctx.createRadialGradient(W*0.5,H*0.5,H*0.05,W*0.5,H*0.5,Math.max(W,H)*0.8);
+  bg.addColorStop(0,'#080d14');bg.addColorStop(0.6,'#04070c');bg.addColorStop(1,'#02040a');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+  ctx.globalCompositeOperation='lighter';
+  const colX=W*0.5, colW=H*0.16;
+  for(const p of P){
+    p.y-=p.v*(0.4+3.2*load)/60;
+    if(p.y<-0.05){p.y=1.05;p.x=Math.random();}
+    const x=p.x*W+Math.sin(t*1.7+p.ph)*14*load;
+    const y=p.y*H, d=Math.abs(x-colX);
+    if(d<colW*0.62) continue;
+    const near=Math.min(1,d/(colW*3));
+    ctx.fillStyle='rgba(84,132,196,'+((0.04+0.16*load)*near)+')';
+    ctx.beginPath();ctx.arc(x,y,1.1+1.5*load,0,6.2832);ctx.fill();
+  }
+  const cg=ctx.createLinearGradient(colX-colW,0,colX+colW,0);
+  cg.addColorStop(0,'rgba(70,150,255,0)');
+  cg.addColorStop(0.35,'rgba(130,200,255,0.22)');
+  cg.addColorStop(0.5,'rgba(215,238,255,0.55)');
+  cg.addColorStop(0.65,'rgba(130,200,255,0.22)');
+  cg.addColorStop(1,'rgba(70,150,255,0)');
+  ctx.fillStyle=cg;ctx.fillRect(colX-colW,0,colW*2,H);
+  const per=10, phase=(T.ticks%per)/per;
+  for(let k=0;k<10;k++){
+    const u=((k+phase)/10), y=H*(1-u);
+    const fade=Math.sin(Math.PI*u);
+    const g=ctx.createRadialGradient(colX,y,1,colX,y,colW*1.25);
+    g.addColorStop(0,'rgba(240,250,255,'+(0.85*fade)+')');
+    g.addColorStop(0.45,'rgba(150,210,255,'+(0.40*fade)+')');
+    g.addColorStop(1,'rgba(80,150,255,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(colX,y,colW*1.25,colW*0.30,0,0,6.2832);ctx.fill();
+  }
+  ctx.globalCompositeOperation='source-over';
+  document.getElementById('lat').textContent=T.lat.toFixed(2)+' ms';
+  document.getElementById('wl').textContent=T.wl.toFixed(2)+' ms';
+  document.getElementById('bt').textContent=T.ticks;
+}
+resize();
+if(location.search.indexOf('static')>=0){sm.hog=T.hog;draw(1000);}
+else{(function loop(n){draw(n);requestAnimationFrame(loop);})(0);}
+</script></body></html>

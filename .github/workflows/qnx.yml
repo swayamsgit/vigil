@@ -1,8 +1,8 @@
 name: qnx
 
-# Builds Vigil with the QNX 8.0 toolchain, boots the QEMU target image,
-# runs the fault timeline inside the guest, and fails the build if any stop
-# misses its deadline. The artefact is the serial log and the verdict.
+# Builds Vigil with the QNX 8.0 toolchain, boots a QEMU guest, runs the fault
+# timeline inside it, and fails the build if any stop misses its deadline.
+# The artefact is the serial log, the demo log and the verdict.
 
 on:
   push:
@@ -17,6 +17,7 @@ jobs:
       MYQNX_PASSWORD: ${{ secrets.MYQNX_PASSWORD }}
       QNX_LICENSE_KEY: ${{ secrets.QNX_LICENSE_KEY }}
       QSC_URL: https://www.qnx.com/download/download/79441/qnx-setup-2.0.4-202501021438-linux.run
+
     steps:
       - uses: actions/checkout@v4
 
@@ -51,31 +52,42 @@ jobs:
         run: |
           curl -fL -b "$RUNNER_TEMP/jar" --retry 3 -o "$RUNNER_TEMP/qnx-setup.run" "$QSC_URL"
           ls -lh "$RUNNER_TEMP/qnx-setup.run"
-          chmod +x "$RUNNER_TEMP/qnx-setup.run"
 
-      - name: Install QNX Software Center
+      - name: Install the QNX Software Center (headless)
         run: |
-          yes y | bash "$RUNNER_TEMP/qnx-setup.run" --target "$HOME/qnx" || true
-          ls -la "$HOME/qnx" | head
+          # The makeself wrapper takes its own flags; everything after -- goes
+          # to the embedded installer. Accept the EULA and skip the GUI launch.
+          QNX_INSTALLER_AGREE_TO_EULA=1 QNX_INSTALLER_AUTO_START=0 \
+            bash "$RUNNER_TEMP/qnx-setup.run" --quiet -- --target "$HOME/qnx"
+          ls -la "$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt"
 
-      - name: Install QNX SDP 8.0 and the QEMU quickstart
+      - name: Activate the licence
         run: |
           QSC="$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt"
-          test -x "$QSC" || QSC=$(find "$HOME/qnx" -name qnxsoftwarecenter_clt | head -1)
-          echo "using $QSC"
           "$QSC" -myqnx.user "$MYQNX_USER" -myqnx.password "$MYQNX_PASSWORD" \
                  -addLicenseKey "$QNX_LICENSE_KEY"
           "$QSC" -myqnx.user "$MYQNX_USER" -myqnx.password "$MYQNX_PASSWORD" \
-                 -installBaseline com.qnx.qnx800 -destination "$HOME/qnx800"
+                 -listLicenseKeys
+
+      - name: Install QNX SDP 8.0
+        run: |
+          QSC="$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt"
           "$QSC" -myqnx.user "$MYQNX_USER" -myqnx.password "$MYQNX_PASSWORD" \
-                 -installPackage com.qnx.qnx800.quickstart.qemu -destination "$HOME/qnx800"
+                 -cleanInstall -mirrorBaseline qnx800 \
+                 -installBaseline com.qnx.qnx800 -destination "$HOME/qnx800"
           du -sh "$HOME/qnx800"
+          ls "$HOME/qnx800" | head -20
 
       - name: Build Vigil with qcc
         run: |
           . "$HOME/qnx800/qnxsdp-env.sh"
           make
-          file plant supervisor | head
+          file plant supervisor
+
+      - name: Prepare an ssh identity for the guest
+        run: |
+          mkdir -p "$HOME/.ssh"
+          ssh-keygen -t ed25519 -f "$HOME/.ssh/id_rsa" -N '' -q
 
       - name: Build a bootable image
         run: |
@@ -84,7 +96,7 @@ jobs:
           mkqnximage --type=qemu --ssh-ident="$HOME/.ssh/id_rsa" --build
           python3 "$GITHUB_WORKSPACE/scripts/enable_aps.py" .
           mkqnximage --type=qemu --ssh-ident="$HOME/.ssh/id_rsa" --build
-          ls -la output | head
+          ls -la output | head -20
 
       - name: Boot the guest
         run: |
