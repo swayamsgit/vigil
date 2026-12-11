@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 
 #include "vigil.h"
+#include "vg_time.h"
 
 /* Map the shared telemetry block. create != 0 makes it. */
 static inline vg_telemetry_t *vg_telemetry_open(int create, int retries)
