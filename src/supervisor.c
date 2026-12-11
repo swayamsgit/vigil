@@ -185,11 +185,11 @@ typedef union {
     vg_register_t   reg;
     vg_proposal_t   prop;
     vg_heartbeat_t  hb;
-} msg_t;
+} vg_msg_t;
 
 int main(int argc, char **argv)
 {
-    msg_t msg;
+    vg_msg_t msg;
     struct _msg_info info;
     struct sched_param sp;
     struct tms tms;
