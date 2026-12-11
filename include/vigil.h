@@ -1,5 +1,5 @@
 /*
- * Vigil - a QNX 8.0 safety partition with a guaranteed CPU budget.
+ * Vigil - a QNX 8.0 safety loop that cannot be starved.
  *
  * The wire protocol, the safety envelope and the shared telemetry layout live
  * here so that every process agrees on the numbers.
@@ -186,10 +186,10 @@ typedef struct {
     double   last_stop_latency_ms;
     double   worst_stop_latency_ms;
 
-    /* partitions, as the system reports them */
-    int32_t  aps_present;
-    int32_t  partition_safety;
-    int32_t  partition_adaptive;
+    /* priority isolation, as the launcher set it up */
+    int32_t  iso_active;
+    int32_t  iso_safety_prio;
+    int32_t  iso_adaptive_prio;
 
     uint32_t event_head;
     vg_event_t events[VG_EVENT_RING];

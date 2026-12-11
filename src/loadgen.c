@@ -18,7 +18,7 @@
 
 #include "vigil.h"
 #include "vg_time.h"
-#include "vg_aps.h"
+#include "vg_iso.h"
 #include "vg_telemetry.h"
 
 #define HOG_PRIORITY 55
@@ -48,7 +48,7 @@ int main(int argc, char **argv)
 {
     int threads = 0;
     int seconds = 0;
-    int aps;
+    int iso;
     vg_telemetry_t *tel;
     struct tms tms;
     clock_t cpu_last;
@@ -63,11 +63,11 @@ int main(int argc, char **argv)
         threads = (int)(ncpu > 0 ? ncpu * 2 : 4);
     }
 
-    aps = vg_join_partition_env("VG_PARTITION_ID");
+    iso = vg_apply_priority_env("VG_PRIORITY");
     tel = vg_telemetry_open(0, 50);
 
     printf("loadgen: %d spinning threads at priority %d, partitions %s%s\n",
-           threads, HOG_PRIORITY, aps > 0 ? "ON" : "OFF",
+           threads, HOG_PRIORITY, iso > 0 ? "ON" : "OFF",
            seconds > 0 ? "" : " (until killed)");
     fflush(stdout);
 

@@ -20,19 +20,19 @@
 
 #include "vigil.h"
 #include "vg_time.h"
-#include "vg_aps.h"
+#include "vg_iso.h"
 
 int main(int argc, char **argv)
 {
     name_attach_t *attach;
     struct sched_param sp;
     int plant_fd = -1;
-    int aps;
+    int iso;
     uint64_t trips = 0;
 
     (void)argc; (void)argv;
 
-    aps = vg_join_partition_env("VG_PARTITION_ID");
+    iso = vg_apply_priority_env("VG_PRIORITY");
 
     sp.sched_priority = 45;               /* above the supervisor */
     if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp) != EOK)
@@ -60,7 +60,7 @@ int main(int argc, char **argv)
     }
 
     printf("watchdog: armed, %d ms silence trips it, partitions %s\n",
-           VG_WATCHDOG_MS, aps > 0 ? "ON" : "OFF");
+           VG_WATCHDOG_MS, iso > 0 ? "ON" : "OFF");
     fflush(stdout);
 
     for (;;) {

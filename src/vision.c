@@ -23,7 +23,7 @@
 
 #include "vigil.h"
 #include "vg_time.h"
-#include "vg_aps.h"
+#include "vg_iso.h"
 
 static double clamp(double v, double lo, double hi)
 {
@@ -39,7 +39,7 @@ int main(int argc, char **argv)
     double stall_at = -1.0;
     uint32_t session = 0;
     uint64_t t0;
-    int    aps;
+    int    iso;
     double last_report = 0.0;
     double cmd = 0.0;
 
@@ -49,7 +49,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--stall") && i + 1 < argc)  stall_at  = atof(argv[++i]);
     }
 
-    aps = vg_join_partition_env("VG_PARTITION_ID");
+    iso = vg_apply_priority_env("VG_PRIORITY");
 
     for (coid = -1; coid < 0; ) {
         coid = name_open(VG_SUPERVISOR, 0);
@@ -81,7 +81,7 @@ int main(int argc, char **argv)
     }
 
     printf("vision: registered, session %u, driving to %.2f m, partitions %s\n",
-           session, target, aps > 0 ? "ON" : "OFF");
+           session, target, iso > 0 ? "ON" : "OFF");
     if (rogue_at > 0) printf("vision: rogue command at t+%.1f s\n", rogue_at);
     if (stall_at > 0) printf("vision: will go quiet at t+%.1f s\n", stall_at);
     fflush(stdout);

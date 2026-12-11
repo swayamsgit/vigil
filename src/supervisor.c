@@ -26,7 +26,7 @@
 
 #include "vigil.h"
 #include "vg_time.h"
-#include "vg_aps.h"
+#include "vg_iso.h"
 #include "vg_telemetry.h"
 
 static vg_telemetry_t *tel;
@@ -196,14 +196,14 @@ int main(int argc, char **argv)
     clock_t  cpu_last = 0;
     uint64_t wall_last = 0;
     uint64_t next_tick;
-    int      aps = 0;
+    int      iso = 0;
 
     (void)argc; (void)argv;
 
     started_ns = vg_now_ns();
 
     /* The partition this loop is promised. */
-    aps = vg_join_partition_env("VG_PARTITION_ID");
+    iso = vg_apply_priority_env("VG_PRIORITY");
 
     sp.sched_priority = 40;
     if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp) != EOK)
@@ -216,7 +216,7 @@ int main(int argc, char **argv)
     else {
         memset(tel, 0, sizeof(*tel));
         tel->started_ns = started_ns;
-        tel->aps_present = aps > 0 ? 1 : 0;
+        tel->iso_active = iso > 0 ? 1 : 0;
     }
 
     for (int i = 0; i < 50 && plant_fd < 0; i++) {
@@ -248,7 +248,7 @@ int main(int argc, char **argv)
 
     printf("supervisor: safety loop up, %d ms period, stop deadline %d ms, heartbeat %d ms x %d, partitions %s\n",
            VG_LOOP_PERIOD_MS, VG_STOP_DEADLINE_MS, VG_HEARTBEAT_MS, VG_HEARTBEAT_MISS,
-           aps > 0 ? "ON" : "OFF");
+           iso > 0 ? "ON" : "OFF");
     fflush(stdout);
 
     next_tick = vg_now_ns() + (uint64_t)VG_LOOP_PERIOD_MS * 1000000ull;

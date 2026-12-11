@@ -106,8 +106,6 @@ jobs:
           . "$HOME/qnx800/qnxsdp-env.sh"
           mkdir -p "$HOME/vm" && cd "$HOME/vm"
           mkqnximage --type=qemu --ssh-ident="$HOME/.ssh/id_rsa" --build
-          python3 "$GITHUB_WORKSPACE/scripts/enable_aps.py" .
-          mkqnximage --type=qemu --ssh-ident="$HOME/.ssh/id_rsa" --build
           ls -la output | head -20
 
       - name: Boot the guest
@@ -142,10 +140,10 @@ jobs:
           echo "rc=$RC" >> "$GITHUB_OUTPUT"
           exit 0
 
-      - name: Control run without partitions
+      - name: Control run with the isolation off
         run: |
           S="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@$GUEST_IP"
-          $S "cd /vigil && ./launch --auto --no-partitions" 2>&1 | tee "$RUNNER_TEMP/control.log" || true
+          $S "cd /vigil && ./launch --auto --no-isolation" 2>&1 | tee "$RUNNER_TEMP/control.log" || true
 
       - name: Capture the interface from the live machine
         run: |

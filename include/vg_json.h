@@ -20,7 +20,7 @@ static inline int vg_json(char *out, size_t cap, const vg_telemetry_t *t)
         "\"stop\":{\"last_ms\":%.3f,\"worst_ms\":%.3f,\"reason\":%d,\"reason_name\":\"%s\",\"deadline_ms\":%d},"
         "\"machine\":{\"cmd_velocity\":%.4f,\"applied_velocity\":%.4f,\"position\":%.4f},"
         "\"adaptive\":{\"vision_state\":%u,\"vision_hz\":%.2f,\"hog_cpu_pct\":%.1f},"
-        "\"partitions\":{\"present\":%d,\"safety\":%d,\"adaptive\":%d},"
+        "\"isolation\":{\"active\":%d,\"safety_prio\":%d,\"adaptive_prio\":%d},"
         "\"events\":[",
         (double)t->uptime_ns / 1e9,
         t->loop_ticks, t->loop_overruns, t->loop_worst_ms, t->loop_last_ms, t->safety_cpu_pct,
@@ -29,7 +29,7 @@ static inline int vg_json(char *out, size_t cap, const vg_telemetry_t *t)
         vg_stop_reason_name(t->last_stop_reason), VG_STOP_DEADLINE_MS,
         t->cmd_velocity, t->applied_velocity, t->position,
         t->vision_state, t->vision_hz, t->hog_cpu_pct,
-        t->aps_present, t->partition_safety, t->partition_adaptive);
+        t->iso_active, t->iso_safety_prio, t->iso_adaptive_prio);
 
     /* last 12 events, oldest first */
     uint32_t count = head < 12 ? head : 12;

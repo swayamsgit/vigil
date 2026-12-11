@@ -1,8 +1,8 @@
 /*
  * launch.c - bring the machine up, then try to break it.
  *
- * Creates the adaptive partitions, starts every process into the partition it
- * belongs to, and with --auto runs the fault timeline: kill the vision
+ * Sets the priorities that isolate the safety loop, starts every process at
+ * the level it belongs to, and with --auto runs the fault timeline: kill the vision
  * process, restart it, starve the CPU, kill it again. Prints a verdict and
  * exits non-zero if any stop missed its deadline, so a pipeline can gate on
  * the safety property itself.
@@ -17,48 +17,35 @@
 #include <sched.h>
 #include <pthread.h>
 #include <sys/neutrino.h>
-#include <sys/sched_aps.h>
 
 #include "vigil.h"
 #include "vg_time.h"
-#include "vg_aps.h"
+#include "vg_iso.h"
 #include "vg_telemetry.h"
 
-#define SAFETY_BUDGET   25
-#define ADAPTIVE_BUDGET 70
+/* Priorities. The safety loop sits above every other process on the box, so
+ * nothing that is allowed to fail can preempt it. The hog runs below the
+ * loop but above the rest, which is exactly what makes it a fair test. */
+#define SAFETY_PRIO     60
+#define ADAPTIVE_PRIO   20
+#define HOG_PRIO        55
 
 typedef struct {
     pid_t plant, supervisor, watchdog, vision, loadgen, uiserver;
-    int   safety_id, adaptive_id;
 } kids_t;
 
-static pid_t start(const char *path, char *const argv[], const char *part)
+static pid_t start(const char *path, char *const argv[], const char *prio)
 {
     pid_t pid = fork();
 
     if (pid == 0) {
-        if (part && *part)
-            setenv("VG_PARTITION_ID", part, 1);
+        if (prio && *prio)
+            setenv("VG_PRIORITY", prio, 1);
         execv(path, argv);
         fprintf(stderr, "launch: cannot run %s: %s\n", path, strerror(errno));
         _exit(127);
     }
     return pid;
-}
-
-static void join(pid_t pid, int partition_id, const char *who)
-{
-    sched_aps_join_parms j;
-
-    if (pid <= 0 || partition_id < 0)
-        return;
-    memset(&j, 0, sizeof(j));
-    j.id  = partition_id;
-    j.pid = pid;
-    j.tid = -1;
-    if (SchedCtl(SCHED_APS_JOIN_PARTITION, &j, sizeof(j)) != EOK)
-        fprintf(stderr, "launch: could not put %s in partition %d: %s\n",
-                who, partition_id, strerror(errno));
 }
 
 static void stop(pid_t pid, const char *who)
@@ -74,9 +61,9 @@ static void stop(pid_t pid, const char *who)
 int main(int argc, char **argv)
 {
     kids_t k;
-    int    auto_run = 0, partitions = 1;
+    int    auto_run = 0, isolation = 1;
     int    threads = 0;
-    char   safety_env[16], adaptive_env[16];
+    char   safety_env[16], adaptive_env[16], hog_env[16];
     char   *plant_argv[]     = { "plant", NULL };
     char   *super_argv[]     = { "supervisor", NULL };
     char   *watch_argv[]     = { "watchdog", NULL };
@@ -87,11 +74,10 @@ int main(int argc, char **argv)
     struct sched_param sp;
 
     memset(&k, 0, sizeof(k));
-    k.safety_id = k.adaptive_id = -1;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--auto")) auto_run = 1;
-        else if (!strcmp(argv[i], "--no-partitions")) partitions = 0;
+        else if (!strcmp(argv[i], "--no-isolation") || !strcmp(argv[i], "--no-partitions")) isolation = 0;
         else if (!strcmp(argv[i], "--threads") && i + 1 < argc) threads = atoi(argv[++i]);
     }
     if (threads <= 0) {
@@ -105,41 +91,38 @@ int main(int argc, char **argv)
     sp.sched_priority = 63;
     pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
 
-    if (partitions) {
-        if (vg_create_partition("safety", SAFETY_BUDGET, 5, &k.safety_id) != 0
-            || vg_create_partition("adaptive", ADAPTIVE_BUDGET, 0, &k.adaptive_id) != 0) {
-            fprintf(stderr, "launch: adaptive partitioning is not available on this image; "
-                            "running without partitions\n");
-            partitions = 0;
-            k.safety_id = k.adaptive_id = -1;
-        } else {
-            printf("launch: partitions safety=%d (%d%%) adaptive=%d (%d%%)\n",
-                   k.safety_id, SAFETY_BUDGET, k.adaptive_id, ADAPTIVE_BUDGET);
-        }
-    }
-    snprintf(safety_env, sizeof(safety_env), "%d", k.safety_id);
-    snprintf(adaptive_env, sizeof(adaptive_env), "%d", k.adaptive_id);
+    /* The control run is the headline, not a footnote: with isolation off,
+     * the safety loop and the CPU hog run at the same priority, so the hog
+     * can hold the CPU for a whole timeslice and the deadline should break. */
+    int safety_prio   = isolation ? SAFETY_PRIO   : HOG_PRIO;
+    int adaptive_prio = isolation ? ADAPTIVE_PRIO : HOG_PRIO;
+    int hog_prio      = HOG_PRIO;
+
+    snprintf(safety_env,   sizeof(safety_env),   "%d", safety_prio);
+    snprintf(adaptive_env, sizeof(adaptive_env), "%d", adaptive_prio);
+    snprintf(hog_env,      sizeof(hog_env),      "%d", hog_prio);
+
+    if (isolation)
+        printf("launch: isolation ON - safety %d, everything else %d, hog %d (SCHED_FIFO)\n",
+               safety_prio, adaptive_prio, hog_prio);
+    else
+        printf("launch: isolation OFF - safety and hog both at %d, so the hog can starve the loop\n",
+               HOG_PRIO);
 
     k.plant      = start("./plant", plant_argv, safety_env);
     k.supervisor = start("./supervisor", super_argv, safety_env);
     k.watchdog   = start("./watchdog", watch_argv, safety_env);
     k.uiserver   = start("./uiserver", ui_argv, adaptive_env);
 
-    join(k.plant, k.safety_id, "plant");
-    join(k.supervisor, k.safety_id, "supervisor");
-    join(k.watchdog, k.safety_id, "watchdog");
-    join(k.uiserver, k.adaptive_id, "uiserver");
-
     tel = vg_telemetry_open(0, 100);
     if (tel) {
-        tel->partition_safety   = k.safety_id;
-        tel->partition_adaptive = k.adaptive_id;
-        tel->aps_present        = partitions;
+        tel->iso_active        = isolation;
+        tel->iso_safety_prio   = safety_prio;
+        tel->iso_adaptive_prio = adaptive_prio;
     }
 
     sleep(2);
     k.vision = start("./vision", vision_argv, adaptive_env);
-    join(k.vision, k.adaptive_id, "vision");
 
     if (!auto_run) {
         printf("launch: running. Kill the vision process, or start loadgen, when you are ready.\n");
@@ -156,12 +139,10 @@ int main(int argc, char **argv)
 
     printf("launch: T+8   restarting vision\n"); fflush(stdout);
     k.vision = start("./vision", vision_argv, adaptive_env);
-    join(k.vision, k.adaptive_id, "vision");
     sleep(2);
 
     printf("launch: T+10  FAULT 2: %d spinning threads at priority 55\n", threads); fflush(stdout);
-    k.loadgen = start("./loadgen", load_argv, adaptive_env);
-    join(k.loadgen, k.adaptive_id, "loadgen");
+    k.loadgen = start("./loadgen", load_argv, hog_env);
     sleep(4);
 
     printf("launch: T+14  FAULT 3: killing the vision process while the CPU is starved\n"); fflush(stdout);
@@ -180,7 +161,7 @@ int main(int argc, char **argv)
     }
 
     printf("\n=== verdict =================================================\n");
-    printf("partitions            %s\n", partitions ? "ON (safety 25%, adaptive 70%)" : "OFF (control run)");
+    printf("isolation             %s\n", isolation ? "ON (safety at 60, hog at 55)" : "OFF (control run: safety and hog both at 55)");
     printf("safety loop           %u ticks, worst wake %.2f ms\n", tel->loop_ticks, tel->loop_worst_ms);
     printf("proposals             %u (%u allowed, %u refused)\n", tel->proposals, tel->allowed, tel->denied);
     printf("stops                 %u\n", tel->stops);

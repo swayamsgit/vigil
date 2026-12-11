@@ -29,7 +29,7 @@
 
 <div class="ro" id="title">
   <b>VIGIL</b>
-  <span>safety partition · qnx 8.0 · stop deadline 20 ms</span>
+  <span>priority-isolated safety loop · qnx 8.0 · stop deadline 20 ms</span>
 </div>
 
 <div class="ro" id="verdict"><b id="v">LINKING</b><span id="vs">waiting for the machine</span></div>
@@ -54,7 +54,7 @@
  *
  * A machined pressure vigil, drawn in real perspective: a housing of
  * extruded rings, a ring of twelve shingled blades whose opening is the
- * safety partition's guaranteed budget, and a shaft whose travel is the
+ * safety loop's fixed high priority, and a shaft whose travel is the
  * actuator. Every quad is shaded by its own normal against a fixed key light.
  *
  * The readings come from /telemetry.json, which is the safety loop's shared
@@ -90,7 +90,7 @@ async function poll() {
     tgt.misses = j.decisions.deadline_misses; tgt.deadline = j.stop.deadline_ms;
     tgt.vision = j.adaptive.vision_state; tgt.hog = j.adaptive.hog_cpu_pct;
     tgt.vel = j.machine.applied_velocity; tgt.pos = j.machine.position;
-    tgt.aps = j.partitions.present; tgt.reason = j.stop.reason;
+    tgt.aps = j.isolation.active; tgt.reason = j.stop.reason;
 
     for (const e of (j.events || [])) {
       if (e.t <= lastEventTime) continue;

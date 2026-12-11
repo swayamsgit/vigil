@@ -2,21 +2,26 @@
 
 ## The claim
 
-A safety decision is only worth as much as the scheduler's promise that it will
-run. On a single-priority system, a high-priority spinner anywhere can delay a
-safety thread indefinitely. On QNX with adaptive partitioning, a partition with
-a guaranteed budget gets that budget whatever the priorities in other
-partitions are doing. Vigil is built so the second case is measurable and the
-first case is visible next to it.
+A safety decision is worth exactly what the scheduler promises about when it
+runs. QNX 8.0 discontinued the adaptive partitioning scheduler, so the promise
+here is the oldest and strongest one QNX has: a `SCHED_FIFO` thread at a
+higher priority runs whenever it is ready, and no thread below it can take the
+CPU away, no matter how much it wants to.
+
+Vigil is built so that promise is measurable, and so the failure without it is
+visible in the same three minutes. `launch --auto` runs the faults with the
+safety loop at priority 60 and the CPU hog at 55. `launch --auto
+--no-partitions` runs the identical code with the hog also at 55, and the
+deadline breaks. One priority step is the whole difference.
 
 ## Domains
 
 ```
-        safety partition (guaranteed 25%)            adaptive partition (70%)
+        safety loop (SCHED_FIFO 60)              everything else (20-55)
    +--------------------------------------+   +-----------------------------+
    |  plant        supervisor   watchdog  |   |  vision        loadgen      |
    |  1 kHz        100 Hz       40 ms     |   |  20 Hz         spinning     |
-   |  prio 50      prio 40      prio 45   |   |  prio 10       prio 55      |
+   |  prio 60      prio 60      prio 60   |   |  prio 20       prio 55      |
    +--------------------------------------+   +-----------------------------+
               ^                    ^                      |
               | devctl             | MsgSend              | MsgSend proposals
@@ -25,8 +30,10 @@ first case is visible next to it.
               +--------------------+
 ```
 
-The load generator outranks every safety thread. That is deliberate: the demo
-must show that priority alone is not the thing keeping the machine safe.
+The load generator sits one priority below the loop. That is deliberate: the
+hog is a real competitor for the CPU, it is scheduled first among everything
+that is allowed to fail, and it still cannot displace the loop. In the control
+run the gap closes and the measurement is the difference.
 
 ## The three independent guards
 
