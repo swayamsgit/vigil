@@ -6,7 +6,7 @@
 # Everything here is cross-compiled with the QNX toolchain for the x86_64
 # QEMU target. Nothing QNX-specific is vendored in this repository.
 
-CC      ?= qcc -Vgcc_ntox86_64
+CC      = qcc -Vgcc_ntox86_64
 CFLAGS  ?= -O2 -g -Wall -Wextra -std=gnu11 -Iinclude
 LDLIBS  ?= -lsocket -lm
 
