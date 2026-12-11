@@ -1,4 +1,4 @@
-# Vigil - QNX 8.0 safety partition
+# Vigil - QNX 8.0 safety loop
 #
 #   source ~/qnx800/qnxsdp-env.sh
 #   make
@@ -14,8 +14,8 @@ PROGS := plant supervisor watchdog vision loadgen telemetry uiserver launch
 
 all: $(PROGS)
 
-$(PROGS): %: src/%.c
-	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
+$(PROGS): %: src/%.c src/names.c
+	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
 
 clean:
 	rm -f $(PROGS)
