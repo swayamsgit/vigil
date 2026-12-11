@@ -15,6 +15,7 @@
 #include <sched.h>
 #include <pthread.h>
 #include <time.h>
+#include <sys/times.h>
 
 #include "vigil.h"
 #include "vg_time.h"
