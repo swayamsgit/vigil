@@ -1,0 +1,258 @@
+/*
+ * plant.c - the actuator and the machine it moves.
+ *
+ * This is a QNX resource manager at /dev/vigil/plant. It is the only
+ * process that touches the actuator, and it holds the last line of defence:
+ * an independent deadman timer. If a fresh command does not arrive inside
+ * VG_PLANT_DEADMAN_MS the actuator goes to zero whether or not the safety
+ * supervisor is alive to ask for it.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+#include <unistd.h>
+#include <math.h>
+#include <pthread.h>
+#include <sys/iofunc.h>
+#include <sys/dispatch.h>
+#include <sys/resmgr.h>
+#include <sys/neutrino.h>
+
+#include "vigil.h"
+#include "vg_time.h"
+
+#define MAX_CLIENTS 8
+#define RAIL_LIMIT  5.0
+
+typedef struct {
+    int32_t  scoid;
+    int32_t  role;
+} client_t;
+
+static struct {
+    pthread_mutex_t lock;
+    double   position;
+    double   velocity;
+    double   applied;
+    double   command;
+    uint32_t generation;
+    uint32_t stops;
+    uint32_t deadman_trips;
+    int32_t  stop_reason;
+    uint64_t last_cmd_ns;
+    double   last_stop_latency_ms;
+    double   worst_stop_latency_ms;
+    uint64_t started_ns;
+    client_t clients[MAX_CLIENTS];
+    int      nclients;
+} g;
+
+static void plant_lock(void)   { pthread_mutex_lock(&g.lock); }
+static void plant_unlock(void) { pthread_mutex_unlock(&g.lock); }
+
+static int role_of(int32_t scoid)
+{
+    for (int i = 0; i < g.nclients; i++)
+        if (g.clients[i].scoid == scoid)
+            return g.clients[i].role;
+    return VG_ROLE_NONE;
+}
+
+/* Bring the actuator to zero and record how long it took, from the moment the
+ * caller decided to the moment the machine is actually commanded. */
+static void plant_stop_locked(int32_t reason, uint64_t trigger_ns)
+{
+    uint64_t now = vg_now_ns();
+    double latency = vg_ms_between(trigger_ns ? trigger_ns : now, now);
+
+    g.applied = 0.0;
+    g.velocity = 0.0;
+    g.command = 0.0;
+    g.stops++;
+    g.stop_reason = reason;
+    g.last_stop_latency_ms = latency;
+    if (latency > g.worst_stop_latency_ms)
+        g.worst_stop_latency_ms = latency;
+}
+
+static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
+{
+    int status;
+    int32_t scoid = ctp->info.scoid;
+    void *data = _DEVCTL_DATA(msg);
+    size_t nbytes = 0;
+
+    (void)ocb;
+
+    switch (msg->i.dcmd) {
+    case DCMD_VG_REGISTER: {
+        vg_register_devctl_t *reg = (vg_register_devctl_t *)data;
+        plant_lock();
+        reg->status = 0;
+        if (reg->role != VG_ROLE_VISION && reg->role != VG_ROLE_WATCHDOG
+            && reg->role != VG_ROLE_SUPERVISOR) {
+            reg->status = EINVAL;
+        } else {
+            int found = 0;
+            for (int i = 0; i < g.nclients; i++)
+                if (g.clients[i].scoid == scoid) {
+                    g.clients[i].role = reg->role;
+                    found = 1;
+                }
+            if (!found && g.nclients < MAX_CLIENTS) {
+                g.clients[g.nclients].scoid = scoid;
+                g.clients[g.nclients].role  = reg->role;
+                g.nclients++;
+            }
+        }
+        plant_unlock();
+        nbytes = sizeof(*reg);
+        break;
+    }
+
+    case DCMD_VG_SET_VELOCITY: {
+        vg_actuator_cmd_t *cmd = (vg_actuator_cmd_t *)data;
+        plant_lock();
+        int role = role_of(scoid);
+        if (role != VG_ROLE_SUPERVISOR) {
+            plant_unlock();
+            return EPERM;
+        }
+        if (fabs(cmd->velocity) > VG_MAX_VELOCITY) {
+            plant_unlock();
+            return EINVAL;
+        }
+        g.command    = cmd->velocity;
+        g.applied    = cmd->velocity;
+        g.velocity   = cmd->velocity;
+        g.generation = cmd->generation;
+        g.last_cmd_ns = vg_now_ns();
+        if (g.stop_reason != VG_STOP_NONE)
+            g.stop_reason = VG_STOP_NONE;   /* re-armed by a fresh command */
+        plant_unlock();
+        status = 0;
+        break;
+    }
+
+    case DCMD_VG_STOP: {
+        vg_actuator_cmd_t *cmd = (vg_actuator_cmd_t *)data;
+        plant_lock();
+        int role = role_of(scoid);
+        if (role != VG_ROLE_SUPERVISOR && role != VG_ROLE_WATCHDOG) {
+            plant_unlock();
+            return EPERM;
+        }
+        plant_stop_locked((int32_t)cmd->generation, cmd->trigger_ns);
+        plant_unlock();
+        status = 0;
+        break;
+    }
+
+    case DCMD_VG_GET_STATE: {
+        vg_plant_state_t *st = (vg_plant_state_t *)data;
+        plant_lock();
+        st->position            = g.position;
+        st->velocity            = g.velocity;
+        st->applied_velocity    = g.applied;
+        st->command_velocity    = g.command;
+        st->generation          = g.generation;
+        st->stops               = g.stops;
+        st->deadman_trips       = g.deadman_trips;
+        st->stop_reason         = g.stop_reason;
+        st->last_stop_latency_ms  = g.last_stop_latency_ms;
+        st->worst_stop_latency_ms = g.worst_stop_latency_ms;
+        st->uptime_ns           = vg_now_ns() - g.started_ns;
+        plant_unlock();
+        nbytes = sizeof(*st);
+        break;
+    }
+
+    default:
+        return ENOSYS;
+    }
+
+    memset(&msg->o, 0, sizeof(msg->o));
+    msg->o.ret_val = status;
+    msg->o.nbytes  = (uint16_t)nbytes;
+    return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o) + nbytes);
+}
+
+static resmgr_connect_funcs_t connect_funcs;
+static resmgr_io_funcs_t      io_funcs;
+static iofunc_attr_t          attr;
+
+/* 1 kHz: integrate the machine and run the deadman. */
+static void *plant_thread(void *arg)
+{
+    const uint64_t period_ns = 1000000ull;   /* 1 ms */
+    uint64_t next = vg_now_ns();
+    (void)arg;
+
+    for (;;) {
+        uint64_t now;
+        plant_lock();
+        now = vg_now_ns();
+        if (g.applied != 0.0 && now - g.last_cmd_ns > (uint64_t)VG_PLANT_DEADMAN_MS * 1000000ull) {
+            g.deadman_trips++;
+            plant_stop_locked(VG_STOP_DEADMAN, g.last_cmd_ns + (uint64_t)VG_PLANT_DEADMAN_MS * 1000000ull);
+        }
+        g.position += g.velocity * 0.001;
+        if (g.position > RAIL_LIMIT)  { g.position = RAIL_LIMIT;  g.velocity = 0.0; g.applied = 0.0; g.command = 0.0; }
+        if (g.position < -RAIL_LIMIT) { g.position = -RAIL_LIMIT; g.velocity = 0.0; g.applied = 0.0; g.command = 0.0; }
+        plant_unlock();
+
+        next += period_ns;
+        struct timespec ts = { (time_t)(next / 1000000000ull), (long)(next % 1000000000ull) };
+        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+    }
+    return NULL;
+}
+
+int main(int argc, char **argv)
+{
+    dispatch_t        *dpp;
+    dispatch_context_t *ctp;
+    pthread_t          tid;
+    int                id;
+
+    (void)argc; (void)argv;
+
+    memset(&g, 0, sizeof(g));
+    pthread_mutex_init(&g.lock, NULL);
+    g.started_ns = vg_now_ns();
+
+    iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &connect_funcs,
+                     _RESMGR_IO_NFUNCS, &io_funcs);
+    io_funcs.devctl = io_devctl;
+    iofunc_attr_init(&attr, S_IFCHR | 0666, NULL, NULL);
+
+    if ((dpp = dispatch_create()) == NULL) {
+        fprintf(stderr, "plant: dispatch_create: %s\n", strerror(errno));
+        return 1;
+    }
+    if ((id = resmgr_attach(dpp, NULL, VG_PLANT_PATH, _FTYPE_ANY, 0,
+                            &connect_funcs, &io_funcs, &attr)) == -1) {
+        fprintf(stderr, "plant: resmgr_attach %s: %s\n", VG_PLANT_PATH, strerror(errno));
+        return 1;
+    }
+    ctp = dispatch_context_alloc(dpp);
+
+    if (pthread_create(&tid, NULL, plant_thread, NULL) != EOK) {
+        fprintf(stderr, "plant: cannot start the 1 kHz machine thread\n");
+        return 1;
+    }
+
+    printf("plant: actuator at %s, deadman %d ms, 1 kHz model\n",
+           VG_PLANT_PATH, VG_PLANT_DEADMAN_MS);
+    fflush(stdout);
+
+    for (;;) {
+        if ((ctp = dispatch_block(ctp)) == NULL) {
+            fprintf(stderr, "plant: dispatch_block: %s\n", strerror(errno));
+            return 1;
+        }
+        dispatch_handler(ctp);
+    }
+    return 0;
+}

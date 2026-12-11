@@ -1,0 +1,157 @@
+name: qnx
+
+# Builds Vigil with the QNX 8.0 toolchain, boots the QEMU target image,
+# runs the fault timeline inside the guest, and fails the build if any stop
+# misses its deadline. The artefact is the serial log and the verdict.
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      MYQNX_USER: ${{ secrets.MYQNX_USER }}
+      MYQNX_PASSWORD: ${{ secrets.MYQNX_PASSWORD }}
+      QNX_LICENSE_KEY: ${{ secrets.QNX_LICENSE_KEY }}
+      QSC_URL: https://www.qnx.com/download/download/79441/qnx-setup-2.0.4-202501021438-linux.run
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Room for the SDP
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 openssh-client curl
+          df -h /
+
+      - name: Check the secrets are present
+        run: |
+          test -n "$MYQNX_USER" || { echo "MYQNX_USER secret is missing"; exit 1; }
+          test -n "$MYQNX_PASSWORD" || { echo "MYQNX_PASSWORD secret is missing"; exit 1; }
+          test -n "$QNX_LICENSE_KEY" || { echo "QNX_LICENSE_KEY secret is missing"; exit 1; }
+          echo "secrets present"
+
+      - name: Sign in to qnx.com
+        run: |
+          curl -s -c "$RUNNER_TEMP/jar" -o /dev/null \
+            --data-urlencode "userlogin=$MYQNX_USER" \
+            --data-urlencode "password=$MYQNX_PASSWORD" \
+            --data "UseCookie=1" --data "returnaddress=" \
+            https://www.qnx.com/account/login.html
+          curl -s -b "$RUNNER_TEMP/jar" -o "$RUNNER_TEMP/account.html" \
+            https://www.qnx.com/account/index.html
+          grep -qi "My Personal Information" "$RUNNER_TEMP/account.html" \
+            && echo "signed in" || { echo "sign-in failed"; exit 1; }
+
+      - name: Download the QNX Software Center
+        run: |
+          curl -fL -b "$RUNNER_TEMP/jar" --retry 3 -o "$RUNNER_TEMP/qnx-setup.run" "$QSC_URL"
+          ls -lh "$RUNNER_TEMP/qnx-setup.run"
+          chmod +x "$RUNNER_TEMP/qnx-setup.run"
+
+      - name: Install QNX Software Center
+        run: |
+          yes y | bash "$RUNNER_TEMP/qnx-setup.run" --target "$HOME/qnx" || true
+          ls -la "$HOME/qnx" | head
+
+      - name: Install QNX SDP 8.0 and the QEMU quickstart
+        run: |
+          QSC="$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt"
+          test -x "$QSC" || QSC=$(find "$HOME/qnx" -name qnxsoftwarecenter_clt | head -1)
+          echo "using $QSC"
+          "$QSC" -myqnx.user "$MYQNX_USER" -myqnx.password "$MYQNX_PASSWORD" \
+                 -addLicenseKey "$QNX_LICENSE_KEY"
+          "$QSC" -myqnx.user "$MYQNX_USER" -myqnx.password "$MYQNX_PASSWORD" \
+                 -installBaseline com.qnx.qnx800 -destination "$HOME/qnx800"
+          "$QSC" -myqnx.user "$MYQNX_USER" -myqnx.password "$MYQNX_PASSWORD" \
+                 -installPackage com.qnx.qnx800.quickstart.qemu -destination "$HOME/qnx800"
+          du -sh "$HOME/qnx800"
+
+      - name: Build Vigil with qcc
+        run: |
+          . "$HOME/qnx800/qnxsdp-env.sh"
+          make
+          file plant supervisor | head
+
+      - name: Build a bootable image
+        run: |
+          . "$HOME/qnx800/qnxsdp-env.sh"
+          mkdir -p "$HOME/vm" && cd "$HOME/vm"
+          mkqnximage --type=qemu --ssh-ident="$HOME/.ssh/id_rsa" --build
+          python3 "$GITHUB_WORKSPACE/scripts/enable_aps.py" .
+          mkqnximage --type=qemu --ssh-ident="$HOME/.ssh/id_rsa" --build
+          ls -la output | head
+
+      - name: Boot the guest
+        run: |
+          . "$HOME/qnx800/qnxsdp-env.sh"
+          cd "$HOME/vm"
+          mkqnximage --type=qemu --run=-h
+          IP=$(mkqnximage --type=qemu --getip)
+          echo "guest at $IP"
+          echo "GUEST_IP=$IP" >> "$GITHUB_ENV"
+
+      - name: Deploy Vigil into the guest
+        run: |
+          ssh-keygen -R "$GUEST_IP" || true
+          S="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@$GUEST_IP"
+          $S "mkdir -p /vigil/ui"
+          scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+              plant supervisor watchdog vision loadgen telemetry uiserver launch \
+              "root@$GUEST_IP:/vigil/"
+          scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+              ui/index.html "root@$GUEST_IP:/vigil/ui/"
+          $S "chmod +x /vigil/*; ls -la /vigil"
+
+      - name: Run the fault timeline in the guest
+        id: demo
+        run: |
+          S="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@$GUEST_IP"
+          set +e
+          $S "cd /vigil && ./launch --auto" 2>&1 | tee "$RUNNER_TEMP/demo.log"
+          RC=${PIPESTATUS[0]}
+          echo "exit=$RC" | tee -a "$RUNNER_TEMP/demo.log"
+          echo "rc=$RC" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Control run without partitions
+        run: |
+          S="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@$GUEST_IP"
+          $S "cd /vigil && ./launch --auto --no-partitions" 2>&1 | tee "$RUNNER_TEMP/control.log" || true
+
+      - name: Capture the interface from the live machine
+        run: |
+          sudo apt-get install -y -qq chromium-browser || sudo snap install chromium || true
+          CH=$(command -v chromium-browser || command -v chromium || echo "")
+          if [ -n "$CH" ]; then
+            ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+                -L 8080:127.0.0.1:8080 root@$GUEST_IP -N &
+            sleep 4
+            "$CH" --headless --disable-gpu --no-sandbox --hide-scrollbars \
+                  --window-size=1600,900 --virtual-time-budget=6000 \
+                  --screenshot="$RUNNER_TEMP/interface.png" http://127.0.0.1:8080/ || true
+          fi
+          ls -la "$RUNNER_TEMP"/*.png || true
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vigil-evidence
+          path: |
+            ${{ runner.temp }}/demo.log
+            ${{ runner.temp }}/control.log
+            ${{ runner.temp }}/interface.png
+          if-no-files-found: warn
+
+      - name: Gate on the deadline
+        run: |
+          if [ "${{ steps.demo.outputs.rc }}" != "0" ]; then
+            echo "the safety property did not hold in the guest"
+            exit 1
+          fi
+          echo "every stop landed inside the deadline"

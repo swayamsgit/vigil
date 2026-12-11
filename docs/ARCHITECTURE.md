@@ -1,0 +1,76 @@
+# Architecture
+
+## The claim
+
+A safety decision is only worth as much as the scheduler's promise that it will
+run. On a single-priority system, a high-priority spinner anywhere can delay a
+safety thread indefinitely. On QNX with adaptive partitioning, a partition with
+a guaranteed budget gets that budget whatever the priorities in other
+partitions are doing. Vigil is built so the second case is measurable and the
+first case is visible next to it.
+
+## Domains
+
+```
+        safety partition (guaranteed 25%)            adaptive partition (70%)
+   +--------------------------------------+   +-----------------------------+
+   |  plant        supervisor   watchdog  |   |  vision        loadgen      |
+   |  1 kHz        100 Hz       40 ms     |   |  20 Hz         spinning     |
+   |  prio 50      prio 40      prio 45   |   |  prio 10       prio 55      |
+   +--------------------------------------+   +-----------------------------+
+              ^                    ^                      |
+              | devctl             | MsgSend              | MsgSend proposals
+              |                    +----------------------+
+              |                    |  envelope, freshness, identity
+              +--------------------+
+```
+
+The load generator outranks every safety thread. That is deliberate: the demo
+must show that priority alone is not the thing keeping the machine safe.
+
+## The three independent guards
+
+1. **The supervisor** judges every proposal and stops the machine on any
+   violation, on a lost heartbeat, or when the kernel reports the vision
+   connection dead.
+2. **The plant's deadman** is inside the actuator driver. If no fresh command
+   arrives for 60 ms it zeroes the actuator itself. It does not need the
+   supervisor to be sane, or alive.
+3. **The watchdog** holds its own authority with the plant. If the supervisor
+   stops pulsing it for 40 ms, it commands the stop directly.
+
+Any one of them is enough to stop the machine. They are in separate processes,
+so one fault cannot take all three.
+
+## Timing
+
+| Number | Value | Why |
+|---|---|---|
+| Loop period | 10 ms | 100 Hz, fast enough to notice a 20 Hz heartbeat dying |
+| Heartbeat | 50 ms | 20 Hz from the planner |
+| Missed beats | 3 | 150 ms of silence means stopped, not slow |
+| Proposal age | 100 ms | a stale command is a wrong command |
+| Stop deadline | 20 ms | the number the verdict is measured against |
+| Plant deadman | 60 ms | driver-side, independent of the loop |
+| Watchdog silence | 40 ms | four missed loop periods |
+
+## What is measured
+
+The plant timestamps the moment the supervisor decided (`trigger_ns`) and the
+moment the actuator is actually commanded. The difference is the stop latency.
+The supervisor reads it back and publishes it. `deadline_misses` counts stops
+whose latency exceeded 20 ms. The verdict is `deadline_misses == 0` with at
+least two stops performed.
+
+Loop wake jitter is measured against the absolute deadline, not against the
+previous wake, so a late wake is not averaged away.
+
+## Faults
+
+| Fault | What it proves |
+|---|---|
+| `kill -9 vision` | the kernel's disconnect pulse notices a dead client immediately |
+| `--stall` | a heartbeat deadline notices a planner that is alive but useless |
+| `--rogue` | the envelope is enforced on the command, not on the intent |
+| loadgen | the safety partition's budget holds while the CPU is saturated |
+| `--no-partitions` | the same faults without the budget, for comparison |
