@@ -50,7 +50,19 @@ jobs:
 
       - name: Download the QNX Software Center
         run: |
-          curl -fL -b "$RUNNER_TEMP/jar" --retry 3 -o "$RUNNER_TEMP/qnx-setup.run" "$QSC_URL"
+          # support7.qnx.com drops connections from runners often enough that a
+          # plain retry is not enough; retry-all-errors covers the connect phase.
+          for attempt in 1 2 3 4 5; do
+            if curl -fL -b "$RUNNER_TEMP/jar" \
+                 --connect-timeout 20 --max-time 300 \
+                 --retry 3 --retry-delay 5 --retry-all-errors \
+                 -o "$RUNNER_TEMP/qnx-setup.run" "$QSC_URL"; then
+              break
+            fi
+            echo "download attempt $attempt failed, waiting"
+            sleep $((attempt * 10))
+          done
+          test -s "$RUNNER_TEMP/qnx-setup.run" || { echo "could not download the Software Center"; exit 1; }
           ls -lh "$RUNNER_TEMP/qnx-setup.run"
 
       - name: Install the QNX Software Center (headless)
