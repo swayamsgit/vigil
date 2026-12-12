@@ -23,6 +23,8 @@ done
 printf '[uid=0 gid=0 perms=0644] /vigil/ui/index.html=%s/ui/index.html\n' "$REPO" >> "$SNIP/system_files.custom"
 
 cat > "$SNIP/post_start.custom" <<'EOS'
+echo "=== VIGIL: what landed in the image ==="
+ls -la /system/vigil || echo "no /system/vigil"
 echo "=== VIGIL: isolated run ==="
 cd /system/vigil && ./launch --auto
 echo "=== VIGIL: control run, isolation off ==="

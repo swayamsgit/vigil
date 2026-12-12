@@ -121,6 +121,10 @@ jobs:
           # boot, so the guest's own console is the evidence.
           sh "$GITHUB_WORKSPACE/scripts/image_snippets.sh" "$HOME/vm" "$GITHUB_WORKSPACE"
           mkqnximage --type=qemu --ssh-ident="$HOME/.ssh/id_rsa" --build
+          echo "---- snippet as written ----"
+          cat "$HOME/vm/local/snippets/system_files.custom"
+          echo "---- what the image build kept ----"
+          grep -rn "vigil" "$HOME/vm/output/build/" 2>/dev/null | head -20 || true
           ls -la output | head -20
 
       - name: Boot the guest and let it run the timeline
@@ -168,6 +172,8 @@ jobs:
         run: |
           LOG="$RUNNER_TEMP/serial.log"
           test -s "$LOG" || { echo "no guest console was captured"; exit 1; }
+          echo "---- full guest console ----"
+          cat "$LOG"
           grep -E "RESULT:|isolation |worst stop latency|deadline misses|stops " "$LOG" || true
           grep -q "RESULT: HELD" "$LOG" || { echo "the isolated run did not hold its deadline"; exit 1; }
           echo "the safety loop held its deadline inside the guest"
