@@ -120,6 +120,9 @@ int main(int argc, char **argv)
     k.watchdog   = start("./watchdog", watch_argv, safety_env);
     k.uiserver   = start("./uiserver", ui_argv, adaptive_env);
 
+    /* A run must start from a clean slate: an older telemetry block or an
+     * older name would make this run read the last one's numbers. */
+    unlink(VG_SHM_NAME);
     tel = vg_telemetry_open(0, 100);
     if (tel) {
         tel->iso_active        = isolation;
@@ -163,6 +166,12 @@ int main(int argc, char **argv)
 
     if (!tel) {
         fprintf(stderr, "launch: no telemetry block, cannot judge\n");
+        stop(k.vision, "vision");
+        stop(k.loadgen, "loadgen");
+        stop(k.supervisor, "supervisor");
+        stop(k.watchdog, "watchdog");
+        stop(k.uiserver, "uiserver");
+        stop(k.plant, "plant");
         return 2;
     }
 

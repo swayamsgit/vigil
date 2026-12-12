@@ -230,6 +230,11 @@ int main(int argc, char **argv)
 
     attach = name_attach(NULL, VG_SUPERVISOR, 0);
     if (!attach) {
+        /* A previous run may have been killed before it could detach. */
+        name_unlink(VG_SUPERVISOR);
+        attach = name_attach(NULL, VG_SUPERVISOR, 0);
+    }
+    if (!attach) {
         fprintf(stderr, "supervisor: name_attach: %s\n", strerror(errno));
         return 1;
     }
