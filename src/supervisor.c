@@ -228,11 +228,12 @@ int main(int argc, char **argv)
             fprintf(stderr, "supervisor: plant registration failed: %s\n", strerror(errno));
     }
 
-    attach = name_attach(NULL, VG_SUPERVISOR, 0);
-    if (!attach) {
-        /* A previous run may have been killed before it could detach. */
-        name_unlink(VG_SUPERVISOR);
+    /* A previous run may have been killed before it could detach, so give
+     * the name a moment to come back rather than failing on the first try. */
+    for (int i = 0; i < 20 && !attach; i++) {
         attach = name_attach(NULL, VG_SUPERVISOR, 0);
+        if (!attach)
+            usleep(100000);
     }
     if (!attach) {
         fprintf(stderr, "supervisor: name_attach: %s\n", strerror(errno));
