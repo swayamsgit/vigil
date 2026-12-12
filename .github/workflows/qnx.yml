@@ -87,7 +87,7 @@ jobs:
           # with -cleanInstall, so retry the whole baseline a few times.
           QSC="$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt"
           ok=0
-          for attempt in 1 2 3 4; do
+          for attempt in 1 2 3 4 5 6; do
             if "$QSC" -myqnx.user "$MYQNX_USER" -myqnx.password "$MYQNX_PASSWORD" \
                       -cleanInstall -mirrorBaseline qnx800 \
                       -installBaseline com.qnx.qnx800 -destination "$HOME/qnx800"; then
@@ -95,7 +95,7 @@ jobs:
               break
             fi
             echo "SDP install attempt $attempt failed, waiting before retry"
-            sleep $((attempt * 20))
+            sleep $((attempt * 30))
           done
           test "$ok" = "1" || { echo "could not install the SDP"; exit 1; }
           du -sh "$HOME/qnx800"
