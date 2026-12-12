@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vigil</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  canvas{display:block;width:100%;height:100%}
+  .ro{position:fixed;font:12px ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+      letter-spacing:.26em;text-transform:uppercase;color:#5f7383;user-select:none}
+  #t{left:48px;top:40px}
+  #t b{display:block;font-size:26px;letter-spacing:.52em;color:#f2f8ff;font-weight:400}
+  #t span{display:block;margin-top:12px;letter-spacing:.3em;color:#4e6273}
+  #v{right:48px;top:40px;text-align:right}
+  #v b{display:block;font-size:22px;letter-spacing:.4em;color:#fff;font-weight:400}
+  #v span{display:block;margin-top:12px;color:#4e6273}
+  #s{left:48px;bottom:40px;line-height:2.3}
+  #s em{color:#eef6ff;font-style:normal;letter-spacing:.1em}
+</style></head>
+<body><canvas id="c"></canvas>
+<div class="ro" id="t"><b>VIGIL</b><span id="sub">servo cycle 10 ms · stop deadline 20 ms</span></div>
+<div class="ro" id="v"><b id="vb">TRACKING</b><span id="vs">every servo cycle inside the deadline</span></div>
+<div class="ro" id="s"><div>stop <em id="lat">–</em> · worst <em id="wl">–</em> · cycles <em id="bt">–</em></div></div>
+<script>
+var P = new URLSearchParams(location.search);
+var VARIANT = P.get('variant') || 'r1';
+var CAP = P.get('capture');
+var AT = P.get('at');
+var CFG;
+if (VARIANT === 'r2')      CFG = { link:5.0, glow:0.55, env:1.00, shells:13, w:2.6, storm:0.26 };
+else if (VARIANT === 'r3') CFG = { link:3.4, glow:0.30, env:0.34, shells:22, w:2.0, storm:0.34 };
+else                       CFG = { link:6.0, glow:0.75, env:0.62, shells:17, w:2.3, storm:0.30 };
+
+var cv = document.getElementById('c'), ctx = cv.getContext('2d');
+var W=0,H=0,DPR=1,M=0;
+function resize(){
+  DPR = Math.min(window.devicePixelRatio||1,2);
+  W = cv.clientWidth || window.innerWidth; H = cv.clientHeight || window.innerHeight;
+  cv.width = Math.round(W*DPR); cv.height = Math.round(H*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  M = Math.min(W,H);
+}
+window.addEventListener('resize', resize); resize();
+
+var T = { ticks:0, stops:0, misses:0, lat:0, wl:0, deadline:20, hog:0, vision:0, iso:0, pos:0 };
+function apply(j){
+  if (!j) return;
+  if (j.loop)      { T.ticks = j.loop.ticks||0; }
+  if (j.decisions) { T.stops = j.decisions.stops||0; T.misses = j.decisions.deadline_misses||0; }
+  if (j.stop)      { T.lat = j.stop.last_ms||0; T.wl = j.stop.worst_ms||0; T.deadline = j.stop.deadline_ms||20; }
+  if (j.adaptive)  { T.hog = j.adaptive.hog_cpu_pct||0; T.vision = j.adaptive.vision_state||0; }
+  if (j.isolation) { T.iso = j.isolation.active||0; }
+  if (j.machine)   { T.pos = j.machine.position||0; }
+}
+var FR=null, F0=0;
+function poll(){
+  if (CAP){
+    if (!FR){ fetch(CAP,{cache:'no-store'}).then(function(r){return r.json();})
+      .then(function(d){ FR=d.frames||[]; F0=performance.now(); }).catch(function(){}); return; }
+    if (!FR.length) return;
+    var el = (AT!==null) ? parseFloat(AT) : (performance.now()-F0)/1000;
+    var i=0; while (i+1<FR.length && FR[i+1].t<=el) i++;
+    apply(FR[i].data); return;
+  }
+  fetch('/telemetry.json',{cache:'no-store'}).then(function(r){return r.json();}).then(apply).catch(function(){});
+}
+var ST=[];
+for (var i=0;i<240;i++) ST.push({ x:Math.random(), y:Math.random(), w:0.4+Math.random()*1.4, ph:Math.random()*6.28 });
+var clock=0, lastTick=-1, rate=100, t0=0, lastNow=0, trail=[];
+
+function frame(now){
+  if (!t0) t0 = now;
+  var dt = lastNow ? Math.min(0.1,(now-lastNow)/1000) : 0.016;
+  lastNow = now;
+  var t = (now-t0)/1000;
+  if (T.ticks !== lastTick){
+    var d = T.ticks - lastTick;
+    if (lastTick>=0 && dt>0 && d>0 && d<400) rate = Math.min(140, Math.max(12, d/dt));
+    lastTick = T.ticks;
+  }
+  var use = CAP ? 100 : rate;
+  var frozen = T.stops ? 1 : 0;
+  if (!frozen) clock += dt * (use/100) * 0.45;
+  var load = Math.min(1, T.hog/100);
+  var cx = W*0.40, cy = H*0.62, R = M*0.46;
+
+  ctx.globalCompositeOperation='source-over';
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
+  ctx.globalCompositeOperation='lighter';
+
+  for (var s=0;s<ST.length;s++){
+    var p=ST[s];
+    p.x += Math.sin(t*0.5*p.w+p.ph)*0.0006*(0.4+load*2.2);
+    p.y += Math.cos(t*0.4*p.w+p.ph)*0.0006*(0.4+load*2.2);
+    if (p.x<0)p.x+=1; if (p.x>1)p.x-=1; if (p.y<0)p.y+=1; if (p.y>1)p.y-=1;
+    var al = CFG.storm*(0.30+0.70*load)*(0.25+0.75*p.w/1.8);
+    ctx.fillStyle='rgba(132,168,198,'+al.toFixed(3)+')';
+    ctx.fillRect(p.x*W, p.y*H, 1.6+p.w, 1.6+p.w);
+  }
+
+  var reach = frozen ? 0.42 : 1.0;
+  var envR = R*1.02*reach;
+  ctx.beginPath(); ctx.ellipse(cx, cy, envR, envR*0.92, 0, 0, 6.2832);
+  ctx.lineWidth = frozen ? 3.2 : 1.4;
+  ctx.strokeStyle = frozen ? 'rgba(170,205,230,0.55)' : 'rgba(120,178,214,'+(0.30*CFG.env+0.12).toFixed(3)+')';
+  ctx.stroke();
+  if (!frozen){
+    ctx.beginPath(); ctx.ellipse(cx, cy, envR*0.985, envR*0.905, 0, 0, 6.2832);
+    ctx.lineWidth = 6.0; ctx.strokeStyle = 'rgba(90,150,190,'+(0.10*CFG.env).toFixed(3)+')'; ctx.stroke();
+  }
+
+  /* the beat comes off the wrist, so the rings belong to the arm */
+  var uu0 = Math.max(0, Math.min(1, Math.abs(T.pos)/2.0));
+  var ang0 = -1.95 + uu0*1.55;
+  var wx = cx + Math.cos(ang0)*R*0.92, wy = cy + Math.sin(ang0)*R*0.92;
+  var n = CFG.shells;
+  for (var k=0;k<n;k++){
+    var u = (clock + k/n) % 1;
+    var rad = R*(0.10 + u*0.42);
+    var a = Math.pow(1-u, 1.2);
+    var young = Math.max(0, 1-u*6.0);
+    ctx.beginPath(); ctx.arc(wx, wy, rad, 0, 6.2832);
+    ctx.lineWidth = CFG.w*(0.45+1.0*(1-u));
+    ctx.strokeStyle = 'rgba(196,226,255,'+(a*0.50).toFixed(3)+')'; ctx.stroke();
+    var ha = -0.85;
+    ctx.beginPath(); ctx.arc(wx, wy, rad, ha, ha+0.30+0.55*young);
+    ctx.lineWidth = CFG.w*(1.0+1.4*young);
+    ctx.strokeStyle = 'rgba(255,255,255,'+Math.min(1,a+young*0.6).toFixed(3)+')'; ctx.stroke();
+  }
+
+  var uu = Math.max(0, Math.min(1, Math.abs(T.pos)/2.0));
+  ctx.beginPath(); ctx.arc(cx, cy, R*1.02, -1.95, -1.95+1.55, false);
+  ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(96,132,160,0.45)'; ctx.stroke();
+
+  var L1 = R*0.60, L2 = R*0.52;
+  var ang = -1.95 + uu*1.55;
+  var tx = cx + Math.cos(ang)*R*1.02, ty = cy + Math.sin(ang)*R*1.02;
+  var dx = tx-cx, dy = ty-cy, d = Math.hypot(dx,dy), dmax = L1+L2-1;
+  if (d > dmax){ dx*=dmax/d; dy*=dmax/d; d=dmax; tx=cx+dx; ty=cy+dy; }
+  var base = Math.atan2(dy,dx);
+  var ce = (d*d - L1*L1 - L2*L2)/(2*L1*L2); ce = Math.max(-1, Math.min(1, ce));
+  var el = Math.acos(ce);
+  var sh = base - Math.atan2(L2*Math.sin(el), L1 + L2*Math.cos(el));
+  var ex = cx + Math.cos(sh)*L1, ey = cy + Math.sin(sh)*L1;
+
+  if (!frozen){ trail.push({x:tx,y:ty}); if (trail.length>90) trail.shift(); }
+  if (trail.length > 1){
+    for (var q=1;q<trail.length;q++){
+      var f = q/trail.length;
+      ctx.beginPath(); ctx.moveTo(trail[q-1].x, trail[q-1].y); ctx.lineTo(trail[q].x, trail[q].y);
+      ctx.lineWidth = 1.0+2.2*f; ctx.strokeStyle = 'rgba(150,205,240,'+(0.06+0.30*f).toFixed(3)+')'; ctx.stroke();
+    }
+  }
+
+  function link(ax,ay,bx,by,w){
+    ctx.beginPath(); ctx.moveTo(ax,ay); ctx.lineTo(bx,by);
+    ctx.lineWidth=w*4.0; ctx.strokeStyle='rgba(90,150,200,'+(0.10*CFG.glow).toFixed(3)+')'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ax,ay); ctx.lineTo(bx,by);
+    ctx.lineWidth=w*1.8; ctx.strokeStyle='rgba(170,215,245,'+(0.30*CFG.glow).toFixed(3)+')'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ax,ay); ctx.lineTo(bx,by);
+    ctx.lineWidth=w*0.7; ctx.strokeStyle='rgba(245,251,255,0.96)'; ctx.stroke();
+  }
+  link(cx,cy,ex,ey,CFG.link);
+  link(ex,ey,tx,ty,CFG.link*0.88);
+
+  function node(x,y,r){
+    ctx.beginPath(); ctx.arc(x,y,r*2.6,0,6.2832); ctx.fillStyle='rgba(120,180,220,0.13)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x,y,r,0,6.2832); ctx.fillStyle='#ffffff'; ctx.fill();
+  }
+  node(cx,cy,5.0); node(ex,ey,4.2); node(tx,ty, frozen?6.4:4.6);
+
+  ctx.beginPath(); ctx.arc(tx,ty, frozen?20:12, 0, 6.2832);
+  ctx.lineWidth = frozen?3.4:2.2;
+  ctx.strokeStyle = 'rgba(255,255,255,'+(frozen?1.0:0.9)+')'; ctx.stroke();
+
+  ctx.globalCompositeOperation='source-over';
+  var vg = ctx.createRadialGradient(cx, cy, R*0.5, cx, cy, R*2.0);
+  vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,0.92)');
+  ctx.fillStyle = vg; ctx.fillRect(0,0,W,H);
+
+  document.getElementById('lat').textContent = T.lat>0 ? T.lat.toFixed(2)+' ms' : '–';
+  document.getElementById('wl').textContent  = T.wl>0  ? T.wl.toFixed(2)+' ms'  : '–';
+  document.getElementById('bt').textContent  = T.ticks ? String(T.ticks) : '–';
+  document.getElementById('vb').textContent  = frozen ? 'FROZEN' : 'TRACKING';
+  document.getElementById('vs').textContent  = frozen
+      ? (T.lat>0 ? 'arm held at '+T.pos.toFixed(2)+' m · '+T.lat.toFixed(2)+' ms after the decision'
+                 : 'arm held at '+T.pos.toFixed(2)+' m · deadline '+T.deadline+' ms')
+      : (T.misses ? T.misses+' deadline misses' : 'every servo cycle inside the deadline');
+  document.getElementById('sub').textContent =
+      'servo cycle 10 ms · deadline '+T.deadline+' ms · '+(T.iso?'priority isolated':'no isolation');
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+setInterval(poll,150);
+poll();
+</script>
+</body></html>
