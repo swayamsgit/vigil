@@ -20,7 +20,7 @@ runs whenever it is ready, and nothing below it can take the CPU away.
 
 | Process | Priority | Job |
 |---|---|---|---|
-| `plant` | 60 FIFO | Resource manager at `/dev/vigil/plant`. 1 kHz machine model, actuator authority, own 60 ms deadman. |
+| `plant` | 60 FIFO | Resource manager at `/dev/vigil/plant`. 200 Hz machine model, actuator authority, own 60 ms deadman. |
 | `supervisor` | 60 FIFO | The safety loop. 100 Hz absolute deadlines, envelope and freshness rules, stops the machine on any violation or loss of the planner. |
 | `watchdog` | 60 FIFO | Independent stop authority if the supervisor goes silent for 40 ms. |
 | `vision` | 20 FIFO | Proposes velocity from the machine state. Fault modes: rogue command, hung planner. |

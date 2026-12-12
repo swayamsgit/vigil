@@ -84,7 +84,7 @@ static void latch_stop(int reason, const char *text, uint64_t trigger_ns)
     cmd.generation = (uint32_t)reason;
     cmd.trigger_ns = trigger_ns;
 
-    if (plant_fd >= 0 && devctl(plant_fd, DCMD_VG_STOP, &cmd, sizeof(cmd), NULL) != EOK)
+    if (plant_fd >= 0 && devctl(plant_fd, DCMD_VG_STOP, &cmd, sizeof(cmd), NULL) == -1)
         fprintf(stderr, "supervisor: stop rejected by plant: %s\n", strerror(errno));
 
     memset(&st, 0, sizeof(st));
@@ -98,6 +98,8 @@ static void latch_stop(int reason, const char *text, uint64_t trigger_ns)
 
     stops++;
     stopped_for = reason;
+    printf("supervisor: STOP latched, reason %s, %u total\n", vg_stop_reason_name(reason), stops);
+    fflush(stdout);
     if (stop_last_ms > (double)VG_STOP_DEADLINE_MS)
         deadline_misses++;
 
@@ -392,6 +394,13 @@ int main(int argc, char **argv)
                 }
                 wall_last = now;
                 cpu_last  = c;
+            }
+
+            if (loop_ticks % 100 == 0) {
+                printf("supervisor: tick %u, lat %.1f ms, vision_scoid %d, hb age %.0f ms, stopped_for %d\n",
+                       loop_ticks, lat, vision_scoid,
+                       vision_hb_ns ? (double)(now - vision_hb_ns) / 1e6 : -1.0, stopped_for);
+                fflush(stdout);
             }
 
             publish(VG_RULE_OK);

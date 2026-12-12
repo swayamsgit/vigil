@@ -136,7 +136,7 @@ jobs:
           DISK=$(ls output/disk*.vmdk 2>/dev/null || ls output/disk*.img 2>/dev/null | head -1)
           echo "ifs=$IFS_IMG disk=$DISK"
           test -n "$IFS_IMG" && test -n "$DISK" || { echo "no bootable image"; exit 1; }
-          nohup qemu-system-x86_64 -m 1G -smp 2 -cpu max \
+          nohup qemu-system-x86_64 -m 1G -smp 1 -cpu max \
             -kernel "$IFS_IMG" -drive file="$DISK",if=ide,format=vmdk \
             -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
             -display none -vga none -serial "file:$RUNNER_TEMP/serial.log" \

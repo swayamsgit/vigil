@@ -20,7 +20,7 @@ deadline breaks. One priority step is the whole difference.
         safety loop (SCHED_FIFO 60)              everything else (20-55)
    +--------------------------------------+   +-----------------------------+
    |  plant        supervisor   watchdog  |   |  vision        loadgen      |
-   |  1 kHz        100 Hz       40 ms     |   |  20 Hz         spinning     |
+   |  200 Hz        100 Hz       40 ms     |   |  20 Hz         spinning     |
    |  prio 60      prio 60      prio 60   |   |  prio 20       prio 55      |
    +--------------------------------------+   +-----------------------------+
               ^                    ^                      |

@@ -185,7 +185,7 @@ static iofunc_attr_t          attr;
 /* 1 kHz: integrate the machine and run the deadman. */
 static void *plant_thread(void *arg)
 {
-    const uint64_t period_ns = 1000000ull;   /* 1 ms */
+    const uint64_t period_ns = 5000000ull;   /* 5 ms: 200 Hz, which an emulated guest can sustain */
     uint64_t next = vg_now_ns();
     (void)arg;
 
@@ -197,7 +197,7 @@ static void *plant_thread(void *arg)
             g.deadman_trips++;
             plant_stop_locked(VG_STOP_DEADMAN, g.last_cmd_ns + (uint64_t)VG_PLANT_DEADMAN_MS * 1000000ull);
         }
-        g.position += g.velocity * 0.001;
+        g.position += g.velocity * 0.005;
         if (g.position > RAIL_LIMIT)  { g.position = RAIL_LIMIT;  g.velocity = 0.0; g.applied = 0.0; g.command = 0.0; }
         if (g.position < -RAIL_LIMIT) { g.position = -RAIL_LIMIT; g.velocity = 0.0; g.applied = 0.0; g.command = 0.0; }
         plant_unlock();
