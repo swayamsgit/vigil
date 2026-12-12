@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vigil</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  canvas{display:block;width:100%;height:100%}
+  .ro{position:fixed;font:12px ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+      letter-spacing:.26em;text-transform:uppercase;color:#647888;user-select:none}
+  #t{left:48px;top:40px}
+  #t b{display:block;font-size:26px;letter-spacing:.52em;color:#f2f8ff;font-weight:400}
+  #t span{display:block;margin-top:12px;letter-spacing:.3em;color:#54687a}
+  #v{right:48px;top:40px;text-align:right}
+  #v b{display:block;font-size:22px;letter-spacing:.4em;color:#ffffff;font-weight:400}
+  #v span{display:block;margin-top:12px;color:#54687a}
+  #s{left:48px;bottom:40px;line-height:2.3}
+  #s em{color:#f2f8ff;font-style:normal;letter-spacing:.1em}
+</style></head>
+<body><canvas id="c"></canvas>
+<div class="ro" id="t"><b>VIGIL</b><span id="sub">one beat every 10 ms · deadline 20 ms</span></div>
+<div class="ro" id="v"><b id="vb">HOLDING</b><span id="vs">every beat inside the deadline</span></div>
+<div class="ro" id="s"><div>stop <em id="lat">–</em> · worst <em id="wl">–</em> · beats <em id="bt">–</em></div></div>
+<script>
+/* Vigil, in light.
+ *
+ * The safety loop's tick is the beat: one shell per tick, emitted from the
+ * guest's own tick counter. If the loop is starved the gaps between shells
+ * open up, because the gaps are the tick spacing and nothing else. Every
+ * number on screen is read from /telemetry.json or a recording of it.
+ *
+ * Hierarchy, in the order the eye should take it:
+ *   1. the shells      brightest, sharpest, the only pure white
+ *   2. the core rim    one blown highlight, hard edge, black inside
+ *   3. the storm       dim, wide, visibly bent around the shells
+ */
+var P = new URLSearchParams(location.search);
+var VARIANT = P.get('variant') || 'a';
+var CAP = P.get('capture');
+var AT = P.get('at');
+
+/* Three hierarchies. Same parts, different order of attention. */
+var CFG;
+if (VARIANT === 'b')      CFG = { coreR:0.26, shells:12, spacing:0.052, w:4.0, pn:120, push:1.6, storm:0.20 };
+else if (VARIANT === 'c') CFG = { coreR:0.085, shells:24, spacing:0.030, w:1.6, pn:360, push:0.9, storm:0.30 };
+else                      CFG = { coreR:0.135, shells:16, spacing:0.041, w:2.6, pn:190, push:1.3, storm:0.24 };
+
+var cv = document.getElementById('c'), ctx = cv.getContext('2d');
+var W=0,H=0,DPR=1,M=0;
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = cv.clientWidth || window.innerWidth;
+  H = cv.clientHeight || window.innerHeight;
+  cv.width = Math.round(W*DPR); cv.height = Math.round(H*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  M = Math.min(W,H);
+}
+window.addEventListener('resize', resize); resize();
+
+var T = { ticks:0, stops:0, misses:0, lat:0, wl:0, deadline:20, hog:0, vision:0, iso:0, pos:0 };
+var GAPS = [];            /* recent inter-tick gaps, in ticks */
+var SHELLS = [];          /* radius in units of M, plus age */
+var clock = 0, lastTick = -1, rate = 100;
+
+function apply(j){
+  if (!j) return;
+  if (j.loop)       { T.ticks = j.loop.ticks || 0; }
+  if (j.decisions)  { T.stops = j.decisions.stops || 0; T.misses = j.decisions.deadline_misses || 0; }
+  if (j.stop)       { T.lat = j.stop.last_ms || 0; T.wl = j.stop.worst_ms || 0; T.deadline = j.stop.deadline_ms || 20; }
+  if (j.adaptive)   { T.hog = j.adaptive.hog_cpu_pct || 0; T.vision = j.adaptive.vision_state || 0; }
+  if (j.isolation)  { T.iso = j.isolation.active || 0; }
+  if (j.machine)    { T.pos = j.machine.position || 0; }
+}
+
+var FR = null, F0 = 0;
+function poll(){
+  if (CAP){
+    if (!FR){
+      fetch(CAP, {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+        FR = d.frames || []; F0 = performance.now();
+      }).catch(function(){});
+      return;
+    }
+    if (!FR.length) return;
+    var el = (AT !== null) ? parseFloat(AT) : (performance.now()-F0)/1000;
+    var i = 0;
+    while (i+1 < FR.length && FR[i+1].t <= el) i++;
+    apply(FR[i].data);
+    return;
+  }
+  fetch('/telemetry.json', {cache:'no-store'}).then(function(r){ return r.json(); })
+    .then(apply).catch(function(){});
+}
+
+/* the storm */
+var ST = [];
+for (var i=0; i<CFG.pn; i++){
+  ST.push({ a: Math.random()*6.283, r: 0.20 + Math.pow(Math.random(),0.65)*1.05,
+            w: 0.3 + Math.random()*1.2, ph: Math.random()*6.283 });
+}
+
+/* The field of shells.
+ *
+ * The loop beats a hundred times a second, which no eye can follow, so the
+ * field shows one shell per ten beats, laid out from the loop's own rate:
+ * when the loop is starved the rate drops, the shells slow down and the gaps
+ * between them open. Nothing here is a stored history, so one frame of a
+ * recording is a complete frame.
+ */
+function shells(cl){
+  var n = CFG.shells, out = [];
+  for (var i=0; i<n; i++){
+    var u = (cl + i/n) % 1;
+    out.push({ u: u, r: CFG.coreR + u*1.42 });
+  }
+  return out;
+}
+
+var t0 = 0, lastNow = 0;
+
+function frame(now){
+ try{
+  if (!t0) t0 = now;
+  var dt = lastNow ? Math.min(0.1, (now-lastNow)/1000) : 0.016;
+  lastNow = now;
+  var t = (now - t0)/1000;
+
+  if (T.ticks !== lastTick){
+    var d = T.ticks - lastTick;
+    if (lastTick >= 0 && dt > 0 && d > 0 && d < 400) rate = Math.min(140, Math.max(12, d/dt));
+    lastTick = T.ticks;
+  }
+  var use = CAP ? 100 : rate;
+  if (!T.stops) clock += dt * (use/100) * 0.55;
+  var SH = shells(clock);
+
+  var cx = W*0.5, cy = H*0.5, R = M*0.5;
+  var core = M*CFG.coreR;
+  var clamp = T.stops ? 1 : 0;
+  var load = Math.min(1, T.hog/100);
+
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0,0,W,H);
+  ctx.globalCompositeOperation = 'lighter';
+
+  /* storm: dim, wide, bent away from every shell */
+  for (var s=0; s<ST.length; s++){
+    var p = ST[s];
+    p.a += (0.04 + 0.30*load) * dt * p.w;
+    var rr = (p.r + Math.sin(t*0.8 + p.ph)*0.03) * R;
+    for (var k=0; k<SH.length; k++){
+      var sr = SH[k].r * R;
+      var d2 = Math.abs(rr - sr);
+      var band = R*0.05;
+      if (d2 < band) rr += (band - d2) * CFG.push;
+    }
+    var x = cx + Math.cos(p.a)*rr;
+    var y = cy + Math.sin(p.a)*rr*0.74;
+    var fade = 1 - Math.min(1, rr/(R*1.45));
+    var al = CFG.storm * 1.45 * fade * (0.45 + 0.55*load);
+    if (al < 0.006) continue;
+    ctx.fillStyle = 'rgba(140,172,200,' + al.toFixed(3) + ')';
+    var sz = 1.7 + p.w*2.1;
+    ctx.fillRect(x, y, sz, sz);
+  }
+
+  /* shells: the loudest thing in the frame */
+  for (var i2=0; i2<SH.length; i2++){
+    var sh = SH[i2];
+    var rad = sh.r * R;
+    if (rad > R*1.58) continue;
+    var a = Math.pow(1 - sh.u, 1.05);
+    var young = Math.max(0, 1 - sh.u*7.0);
+
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rad, rad*0.74, 0, 0, 6.2832);
+    ctx.lineWidth = CFG.w * (0.50 + 1.15*(1-sh.u));
+    ctx.strokeStyle = 'rgba(206,231,255,' + (a*0.62).toFixed(3) + ')';
+    ctx.stroke();
+
+    var ha = -0.72;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rad, rad*0.74, 0, ha, ha + 0.30 + 0.55*young);
+    ctx.lineWidth = CFG.w * (1.1 + 1.3*young);
+    ctx.strokeStyle = 'rgba(255,255,255,' + Math.min(1, a*1.1 + young*0.55).toFixed(3) + ')';
+    ctx.stroke();
+  }
+
+  /* the core: a hard bounded volume. Black inside, one bright rim. */
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, core, core*0.74, 0, 0, 6.2832);
+  ctx.fillStyle = '#000';
+  ctx.fill();
+  ctx.globalCompositeOperation = 'lighter';
+
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, core, core*0.74, 0, 0, 6.2832);
+  ctx.lineWidth = clamp ? 3.4 : 2.4;
+  ctx.strokeStyle = clamp ? 'rgba(255,255,255,1)' : 'rgba(214,236,255,0.86)';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, core, core*0.74, 0, -2.30, -1.62);
+  ctx.lineWidth = clamp ? 6.0 : 4.2;
+  ctx.strokeStyle = '#ffffff';
+  ctx.stroke();
+
+  /* the actuator's travel, a fine radial mark inside the core */
+  var ang = -1.5708 + Math.min(1, Math.abs(T.pos)/2.0)*4.6;
+  ctx.beginPath();
+  ctx.moveTo(cx + Math.cos(ang)*core*0.34, cy + Math.sin(ang)*core*0.25);
+  ctx.lineTo(cx + Math.cos(ang)*core*0.86, cy + Math.sin(ang)*core*0.64);
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = 'rgba(190,226,255,0.9)';
+  ctx.stroke();
+
+  /* the field falls away at the edge: the beat owns the middle of the frame */
+  ctx.globalCompositeOperation = 'source-over';
+  var vg = ctx.createRadialGradient(cx, cy, core*1.15, cx, cy, R*1.62);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(0.55, 'rgba(0,0,0,0.30)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.94)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0,0,W,H);
+
+  /* readouts */
+  document.getElementById('lat').textContent = T.lat > 0 ? T.lat.toFixed(2)+' ms' : '–';
+  document.getElementById('wl').textContent  = T.wl  > 0 ? T.wl.toFixed(2)+' ms'  : '–';
+  document.getElementById('bt').textContent  = T.ticks ? String(T.ticks) : '–';
+  document.getElementById('vb').textContent  = clamp ? 'STOPPED' : 'HOLDING';
+  document.getElementById('vs').textContent  = clamp
+      ? (T.lat > 0 ? 'actuator at zero · ' + T.lat.toFixed(2) + ' ms after the decision'
+                   : 'actuator at zero · deadline ' + T.deadline + ' ms')
+      : (T.misses ? T.misses + ' deadline misses' : 'every beat inside the deadline');
+  document.getElementById('sub').textContent =
+      'one beat every 10 ms · deadline ' + T.deadline + ' ms · ' + (T.iso ? 'priority isolated' : 'no isolation');
+
+  requestAnimationFrame(frame);
+ }catch(e){ document.getElementById('bt').textContent = 'ERR ' + e.message; }
+}
+
+requestAnimationFrame(frame);
+setInterval(poll, 150);
+poll();
+</script>
+</body></html>

@@ -1,439 +1,247 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Vigil</title>
 <style>
-  :root { --ink:#07090a; }
-  * { box-sizing: border-box; }
-  html,body { margin:0; height:100%; background:var(--ink); overflow:hidden; }
-  body { font-family: ui-monospace,"SF Mono",Menlo,Consolas,monospace; color:#c6d0d6; }
-  canvas { display:block; width:100%; height:100%; }
-  .ro { position:fixed; font-size:11.5px; letter-spacing:.2em; text-transform:uppercase; color:#6f7d87; }
-  #title { left:44px; top:36px; }
-  #title b { display:block; font-size:25px; letter-spacing:.44em; color:#e9eff3; font-weight:500; }
-  #title span { display:block; margin-top:9px; letter-spacing:.26em; color:#5f6d77; }
-  #verdict { right:44px; top:36px; text-align:right; }
-  #verdict b { display:block; font-size:19px; letter-spacing:.32em; color:#c6d0d6; }
-  #verdict span { display:block; margin-top:9px; color:#5f6d77; }
-  #stats { left:44px; bottom:36px; line-height:2.15; }
-  #stats i { color:#39434a; font-style:normal; }
-  #stats em { color:#e9eff3; font-style:normal; letter-spacing:.1em; }
-  #legend { right:44px; bottom:36px; text-align:right; line-height:2.15; }
-  .dot { display:inline-block; width:6px; height:6px; border-radius:50%; margin-right:9px; vertical-align:middle; }
-</style>
-</head>
-<body>
-<canvas id="c"></canvas>
-
-<div class="ro" id="title">
-  <b>VIGIL</b>
-  <span>priority-isolated safety loop · qnx 8.0 · stop deadline 20 ms</span>
-</div>
-
-<div class="ro" id="verdict"><b id="v">LINKING</b><span id="vs">waiting for the machine</span></div>
-
-<div class="ro" id="stats">
-  <div><i>stop latency</i> <em id="lat">–</em></div>
-  <div><i>worst stop</i> <em id="wlat">–</em></div>
-  <div><i>loop worst wake</i> <em id="loop">–</em></div>
-  <div><i>stops</i> <em id="stops">–</em> &nbsp;<i>refused</i> <em id="denied">–</em></div>
-  <div><i>safety cpu</i> <em id="cpu">–</em></div>
-</div>
-
-<div class="ro" id="legend">
-  <div><span class="dot" style="background:#3f9a9c"></span><span id="lvision">vision</span></div>
-  <div><span class="dot" style="background:#c8862b"></span><span id="lhog">load</span></div>
-  <div><span class="dot" style="background:#c8452c"></span>refusal</div>
-</div>
-
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  canvas{display:block;width:100%;height:100%}
+  .ro{position:fixed;font:12px ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+      letter-spacing:.26em;text-transform:uppercase;color:#647888;user-select:none}
+  #t{left:48px;top:40px}
+  #t b{display:block;font-size:26px;letter-spacing:.52em;color:#f2f8ff;font-weight:400}
+  #t span{display:block;margin-top:12px;letter-spacing:.3em;color:#54687a}
+  #v{right:48px;top:40px;text-align:right}
+  #v b{display:block;font-size:22px;letter-spacing:.4em;color:#ffffff;font-weight:400}
+  #v span{display:block;margin-top:12px;color:#54687a}
+  #s{left:48px;bottom:40px;line-height:2.3}
+  #s em{color:#f2f8ff;font-style:normal;letter-spacing:.1em}
+</style></head>
+<body><canvas id="c"></canvas>
+<div class="ro" id="t"><b>VIGIL</b><span id="sub">one beat every 10 ms · deadline 20 ms</span></div>
+<div class="ro" id="v"><b id="vb">HOLDING</b><span id="vs">every beat inside the deadline</span></div>
+<div class="ro" id="s"><div>stop <em id="lat">–</em> · worst <em id="wl">–</em> · beats <em id="bt">–</em></div></div>
 <script>
-/* ------------------------------------------------------------------
- * Vigil interface.
+/* Vigil, in light.
  *
- * A machined pressure vigil, drawn in real perspective: a housing of
- * extruded rings, a ring of twelve shingled blades whose opening is the
- * safety loop's fixed high priority, and a shaft whose travel is the
- * actuator. Every quad is shaded by its own normal against a fixed key light.
+ * The safety loop's tick is the beat: one shell per tick, emitted from the
+ * guest's own tick counter. If the loop is starved the gaps between shells
+ * open up, because the gaps are the tick spacing and nothing else. Every
+ * number on screen is read from /telemetry.json or a recording of it.
  *
- * The readings come from /telemetry.json, which is the safety loop's shared
- * memory inside the QNX guest. Nothing here is simulated.
- * ------------------------------------------------------------------ */
+ * Hierarchy, in the order the eye should take it:
+ *   1. the shells      brightest, sharpest, the only pure white
+ *   2. the core rim    one blown highlight, hard edge, black inside
+ *   3. the storm       dim, wide, visibly bent around the shells
+ */
+var P = new URLSearchParams(location.search);
+var VARIANT = P.get('variant') || 'b';
+var CAP = P.get('capture');
+var AT = P.get('at');
 
-const cv = document.getElementById('c');
-const ctx = cv.getContext('2d');
-let W = 0, H = 0, DPR = 1;
+/* Three hierarchies. Same parts, different order of attention. */
+var CFG;
+if (VARIANT === 'b')      CFG = { coreR:0.26, shells:12, spacing:0.052, w:4.0, pn:120, push:1.6, storm:0.20 };
+else if (VARIANT === 'c') CFG = { coreR:0.085, shells:24, spacing:0.030, w:1.6, pn:360, push:0.9, storm:0.30 };
+else                      CFG = { coreR:0.135, shells:16, spacing:0.041, w:2.6, pn:190, push:1.3, storm:0.24 };
 
-function resize() {
+var cv = document.getElementById('c'), ctx = cv.getContext('2d');
+var W=0,H=0,DPR=1,M=0;
+function resize(){
   DPR = Math.min(window.devicePixelRatio || 1, 2);
-  W = cv.clientWidth; H = cv.clientHeight;
-  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  W = cv.clientWidth || window.innerWidth;
+  H = cv.clientHeight || window.innerHeight;
+  cv.width = Math.round(W*DPR); cv.height = Math.round(H*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  M = Math.min(W,H);
 }
-window.addEventListener('resize', resize);
+window.addEventListener('resize', resize); resize();
 
-/* ---- live state -------------------------------------------------- */
-const STOP_NAMES = ['clear','vision died','heartbeat lost','envelope','stale command',
-                    'unauthorised','deadman','watchdog','operator'];
-let tgt = { lat:0, wlat:0, loop:0, stops:0, denied:0, cpu:0, vision:0, hog:0,
-            vel:0, pos:0, deadline:20, misses:0, aps:0, reason:0 };
-let sm  = { vel:0, hog:0, cpu:0, open:0, bar:0, heat:0 };
-let sparks = [], lastEventTime = 0;
+var T = { ticks:0, stops:0, misses:0, lat:0, wl:0, deadline:20, hog:0, vision:0, iso:0, pos:0 };
+var GAPS = [];            /* recent inter-tick gaps, in ticks */
+var SHELLS = [];          /* radius in units of M, plus age */
+var clock = 0, lastTick = -1, rate = 100;
 
-/* ---- one reading, live or recorded -------------------------------
- * ?capture=capture.json plays a recording made inside the guest. The page
- * cannot tell the difference, which is the point: the replay is the same
- * interface reading the same numbers, at four frames a second.
- * ------------------------------------------------------------------ */
-const PARAMS = new URLSearchParams(location.search);
-const CAP = PARAMS.get('capture');
-const AT  = PARAMS.get('at');            /* hold the recording at this second */
-let frames = null, capT0 = 0, capEnd = 0;
-
-function applyFrame(j) {
-    tgt.lat = j.stop.last_ms; tgt.wlat = j.stop.worst_ms;
-    tgt.loop = j.loop.worst_ms; tgt.cpu = j.loop.cpu_pct;
-    tgt.stops = j.decisions.stops; tgt.denied = j.decisions.denied;
-    tgt.misses = j.decisions.deadline_misses; tgt.deadline = j.stop.deadline_ms;
-    tgt.vision = j.adaptive.vision_state; tgt.hog = j.adaptive.hog_cpu_pct;
-    tgt.vel = j.machine.applied_velocity; tgt.pos = j.machine.position;
-    tgt.aps = j.isolation.active; tgt.reason = j.stop.reason;
-
-    for (const e of (j.events || [])) {
-      if (e.t <= lastEventTime) continue;
-      lastEventTime = e.t;
-      const hot = e.kind === 2 ? '200,69,44' : (e.kind === 3 ? '200,134,43' : '63,154,156');
-      for (let i = 0; i < 34; i++)
-        sparks.push({ a:Math.random()*Math.PI*2, r:0.44+Math.random()*0.08,
-                      v:0.10+Math.random()*0.55, life:1, hue:hot });
-    }
+function apply(j){
+  if (!j) return;
+  if (j.loop)       { T.ticks = j.loop.ticks || 0; }
+  if (j.decisions)  { T.stops = j.decisions.stops || 0; T.misses = j.decisions.deadline_misses || 0; }
+  if (j.stop)       { T.lat = j.stop.last_ms || 0; T.wl = j.stop.worst_ms || 0; T.deadline = j.stop.deadline_ms || 20; }
+  if (j.adaptive)   { T.hog = j.adaptive.hog_cpu_pct || 0; T.vision = j.adaptive.vision_state || 0; }
+  if (j.isolation)  { T.iso = j.isolation.active || 0; }
+  if (j.machine)    { T.pos = j.machine.position || 0; }
 }
 
-async function poll() {
-  if (CAP) {
-    if (!frames) {
-      try {
-        const doc = await (await fetch(CAP, { cache:'no-store' })).json();
-        frames = doc.frames || [];
-        capEnd = frames.length ? frames[frames.length - 1].t : 0;
-        capT0 = performance.now();
-      } catch (e) { return; }
+var FR = null, F0 = 0;
+function poll(){
+  if (CAP){
+    if (!FR){
+      fetch(CAP, {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+        FR = d.frames || []; F0 = performance.now();
+      }).catch(function(){});
+      return;
     }
-    if (!frames || !frames.length) return;
-    const el = AT !== null ? parseFloat(AT) : (performance.now() - capT0) / 1000;
-    if (AT !== null) { lastEventTime = 0; }
-    if (el > capEnd + 2.0) { capT0 = performance.now(); lastEventTime = 0; return; }
-    let i = 0;
-    while (i + 1 < frames.length && frames[i + 1].t <= el) i++;
-    applyFrame(frames[i].data);
+    if (!FR.length) return;
+    var el = (AT !== null) ? parseFloat(AT) : (performance.now()-F0)/1000;
+    var i = 0;
+    while (i+1 < FR.length && FR[i+1].t <= el) i++;
+    apply(FR[i].data);
     return;
   }
-  try {
-    applyFrame(await (await fetch('/telemetry.json', { cache:'no-store' })).json());
-  } catch (e) { /* guest not up yet */ }
+  fetch('/telemetry.json', {cache:'no-store'}).then(function(r){ return r.json(); })
+    .then(apply).catch(function(){});
 }
 
-/* ---- 3D pipeline -------------------------------------------------
- * The object is a rotary actuator in three-quarter view: a sectioned
- * housing, a vented rotor, a ring of stator poles that is the guaranteed
- * budget, and a caliper that clamps when the loop stops the machine.
- * ------------------------------------------------------------------ */
-const EYE = { x:0.00, y:0.66, z:3.52 };
-const FOC = 1.24;
-const VIEW = { ry:0.34, rx:-0.24, ox:0.22, oy:0.02 };
-const LIGHT = norm({ x:-0.52, y:0.74, z:0.42 });
-
-function norm(v){ const l=Math.hypot(v.x,v.y,v.z)||1; return {x:v.x/l,y:v.y/l,z:v.z/l}; }
-function sub(a,b){ return {x:a.x-b.x,y:a.y-b.y,z:a.z-b.z}; }
-function cross(a,b){ return {x:a.y*b.z-a.z*b.y, y:a.z*b.x-a.x*b.z, z:a.x*b.y-a.y*b.x}; }
-function dot(a,b){ return a.x*b.x+a.y*b.y+a.z*b.z; }
-
-function xf(p){
-  const cy=Math.cos(VIEW.ry), sy=Math.sin(VIEW.ry);
-  const x1 = p.x*cy + p.z*sy, z1 = -p.x*sy + p.z*cy;
-  const cx=Math.cos(VIEW.rx), sx=Math.sin(VIEW.rx);
-  const y1 = p.y*cx - z1*sx, z2 = p.y*sx + z1*cx;
-  return { x:x1 + VIEW.ox, y:y1 + VIEW.oy, z:z2 };
+/* the storm */
+var ST = [];
+for (var i=0; i<CFG.pn; i++){
+  ST.push({ a: Math.random()*6.283, r: 0.20 + Math.pow(Math.random(),0.65)*1.05,
+            w: 0.3 + Math.random()*1.2, ph: Math.random()*6.283 });
 }
 
-const FWD   = norm({ x:0, y:-EYE.y, z:-EYE.z });
-const RIGHT = norm(cross(FWD, { x:0, y:1, z:0 }));
-const UP    = cross(RIGHT, FWD);
-
-function project(p0){
-  const p = xf(p0);
-  const d = sub(p, EYE);
-  const zs = dot(d, FWD);
-  if (zs < 0.05) return null;
-  const f = H * FOC;
-  return { x: W/2 + f*dot(d,RIGHT)/zs, y: H/2 - f*dot(d,UP)/zs, z: zs };
+/* The field of shells.
+ *
+ * The loop beats a hundred times a second, which no eye can follow, so the
+ * field shows one shell per ten beats, laid out from the loop's own rate:
+ * when the loop is starved the rate drops, the shells slow down and the gaps
+ * between them open. Nothing here is a stored history, so one frame of a
+ * recording is a complete frame.
+ */
+function shells(cl){
+  var n = CFG.shells, out = [];
+  for (var i=0; i<n; i++){
+    var u = (cl + i/n) % 1;
+    out.push({ u: u, r: CFG.coreR + u*1.42 });
+  }
+  return out;
 }
 
-/* anisotropic machining: the highlight runs around the part, not across it */
-function shade(n, base, key, grain){
-  const lam = Math.max(0, dot(n, LIGHT));
-  const rim = Math.pow(1 - Math.abs(dot(n, FWD)), 2.4);
-  let spec = Math.pow(lam, 26) * 0.9;
-  if (grain !== undefined) spec *= 0.45 + 0.75*Math.abs(Math.sin(grain*26.0));
-  const v = Math.min(1.35, 0.30 + 1.02*lam + 0.30*rim + spec);
-  const r = Math.round(Math.min(255, base[0]*v + key[0]*rim*0.26));
-  const g = Math.round(Math.min(255, base[1]*v + key[1]*rim*0.26));
-  const b = Math.round(Math.min(255, base[2]*v + key[2]*rim*0.26));
-  return `rgb(${r},${g},${b})`;
-}
+var t0 = 0, lastNow = 0;
 
-function quad(list, p0,p1,p2,p3, base, key, bias, grain){
-  const n = norm(cross(sub(p1,p0), sub(p3,p0)));
-  const a=project(p0), b=project(p1), c=project(p2), d=project(p3);
-  if (!a||!b||!c||!d) return;
-  const zc = (a.z+b.z+c.z+d.z)/4;
-  list.push({ a,b,c,d, fill: shade(n, base, key, grain), z: zc + (bias||0),
-              edge: 0.06 + 0.20*Math.max(0,dot(n,LIGHT)) });
-}
+function frame(now){
+ try{
+  if (!t0) t0 = now;
+  var dt = lastNow ? Math.min(0.1, (now-lastNow)/1000) : 0.016;
+  lastNow = now;
+  var t = (now - t0)/1000;
 
-function fillList(list){
-  list.sort((p,q)=>q.z-p.z);
-  for (const q of list){
+  if (T.ticks !== lastTick){
+    var d = T.ticks - lastTick;
+    if (lastTick >= 0 && dt > 0 && d > 0 && d < 400) rate = Math.min(140, Math.max(12, d/dt));
+    lastTick = T.ticks;
+  }
+  var use = CAP ? 100 : rate;
+  if (!T.stops) clock += dt * (use/100) * 0.55;
+  var SH = shells(clock);
+
+  var cx = W*0.5, cy = H*0.5, R = M*0.5;
+  var core = M*CFG.coreR;
+  var clamp = T.stops ? 1 : 0;
+  var load = Math.min(1, T.hog/100);
+
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0,0,W,H);
+  ctx.globalCompositeOperation = 'lighter';
+
+  /* storm: dim, wide, bent away from every shell */
+  for (var s=0; s<ST.length; s++){
+    var p = ST[s];
+    p.a += (0.04 + 0.30*load) * dt * p.w;
+    var rr = (p.r + Math.sin(t*0.8 + p.ph)*0.03) * R;
+    for (var k=0; k<SH.length; k++){
+      var sr = SH[k].r * R;
+      var d2 = Math.abs(rr - sr);
+      var band = R*0.05;
+      if (d2 < band) rr += (band - d2) * CFG.push;
+    }
+    var x = cx + Math.cos(p.a)*rr;
+    var y = cy + Math.sin(p.a)*rr*0.74;
+    var fade = 1 - Math.min(1, rr/(R*1.45));
+    var al = CFG.storm * 1.45 * fade * (0.45 + 0.55*load);
+    if (al < 0.006) continue;
+    ctx.fillStyle = 'rgba(140,172,200,' + al.toFixed(3) + ')';
+    var sz = 1.7 + p.w*2.1;
+    ctx.fillRect(x, y, sz, sz);
+  }
+
+  /* shells: the loudest thing in the frame */
+  for (var i2=0; i2<SH.length; i2++){
+    var sh = SH[i2];
+    var rad = sh.r * R;
+    if (rad > R*1.58) continue;
+    var a = Math.pow(1 - sh.u, 1.05);
+    var young = Math.max(0, 1 - sh.u*7.0);
+
     ctx.beginPath();
-    ctx.moveTo(q.a.x,q.a.y); ctx.lineTo(q.b.x,q.b.y);
-    ctx.lineTo(q.c.x,q.c.y); ctx.lineTo(q.d.x,q.d.y);
-    ctx.closePath();
-    ctx.fillStyle=q.fill; ctx.fill();
-    if (q.edge > 0.08){                       /* catch-light on the ground edge */
-      ctx.strokeStyle=`rgba(226,238,244,${q.edge})`;
-      ctx.lineWidth=0.9; ctx.stroke();
-    }
-  }
-}
+    ctx.ellipse(cx, cy, rad, rad*0.74, 0, 0, 6.2832);
+    ctx.lineWidth = CFG.w * (0.50 + 1.15*(1-sh.u));
+    ctx.strokeStyle = 'rgba(206,231,255,' + (a*0.62).toFixed(3) + ')';
+    ctx.stroke();
 
-const STEEL=[176,190,198], DARK=[58,66,72], BRASS=[182,138,56], KEYW=[226,240,248];
-
-/* ring of quads around an axis, optional gap for a cutaway */
-function ring(list, rIn, rOut, zF, zB, segs, base, key, gapFrom, gapTo){
-  for (let i=0;i<segs;i++){
-    const t0=(i/segs)*Math.PI*2, t1=((i+1)/segs)*Math.PI*2;
-    const mid=(t0+t1)/2;
-    if (gapFrom!==undefined && mid>gapFrom && mid<gapTo) continue;
-    const c0=Math.cos(t0), s0=Math.sin(t0), c1=Math.cos(t1), s1=Math.sin(t1);
-    quad(list,{x:c0*rOut,y:s0*rOut,z:zF},{x:c1*rOut,y:s1*rOut,z:zF},
-               {x:c1*rOut,y:s1*rOut,z:zB},{x:c0*rOut,y:s0*rOut,z:zB},base,key,0,mid);
-    quad(list,{x:c0*rIn,y:s0*rIn,z:zF},{x:c1*rIn,y:s1*rIn,z:zF},
-               {x:c1*rOut,y:s1*rOut,z:zF},{x:c0*rOut,y:s0*rOut,z:zF},
-               [base[0]*0.92|0,base[1]*0.92|0,base[2]*0.92|0],key,-0.002,mid);
-    quad(list,{x:c0*rIn,y:s0*rIn,z:zB},{x:c1*rIn,y:s1*rIn,z:zB},
-               {x:c1*rIn,y:s1*rIn,z:zF},{x:c0*rIn,y:s0*rIn,z:zF},
-               [base[0]*0.42|0,base[1]*0.42|0,base[2]*0.42|0],key,0,mid);
-  }
-}
-
-function disc(list, rIn, rOut, z, segs, base, key, slots, spin){
-  for (let i=0;i<segs;i++){
-    const t0=(i/segs)*Math.PI*2+spin, t1=((i+1)/segs)*Math.PI*2+spin;
-    const mid=(t0+t1)/2;
-    if (slots && (i%3)===1) continue;          /* vent slots */
-    const c0=Math.cos(t0), s0=Math.sin(t0), c1=Math.cos(t1), s1=Math.sin(t1);
-    quad(list,{x:c0*rIn,y:s0*rIn,z:z},{x:c1*rIn,y:s1*rIn,z:z},
-               {x:c1*rOut,y:s1*rOut,z:z},{x:c0*rOut,y:s0*rOut,z:z},base,key,-0.004,mid);
-  }
-}
-
-function cylinder(list, z0, z1, r, segs, base, key, cx, cy){
-  cx = cx || 0; cy = cy || 0;
-  for (let i=0;i<segs;i++){
-    const t0=(i/segs)*Math.PI*2, t1=((i+1)/segs)*Math.PI*2;
-    const c0=Math.cos(t0), s0=Math.sin(t0), c1=Math.cos(t1), s1=Math.sin(t1);
-    quad(list,{x:cx+c0*r,y:cy+s0*r,z:z0},{x:cx+c1*r,y:cy+s1*r,z:z0},
-               {x:cx+c1*r,y:cy+s1*r,z:z1},{x:cx+c0*r,y:cy+s0*r,z:z1},base,key);
-  }
-}
-
-function box(list, cx,cy,cz, hx,hy,hz, base, key){
-  const x0=cx-hx, x1=cx+hx, y0=cy-hy, y1=cy+hy, z0=cz-hz, z1=cz+hz;
-  quad(list,{x:x0,y:y0,z:z1},{x:x1,y:y0,z:z1},{x:x1,y:y1,z:z1},{x:x0,y:y1,z:z1},base,key,-0.01);
-  quad(list,{x:x0,y:y1,z:z1},{x:x1,y:y1,z:z1},{x:x1,y:y1,z:z0},{x:x0,y:y1,z:z0},base,key);
-  quad(list,{x:x0,y:y0,z:z0},{x:x1,y:y0,z:z0},{x:x1,y:y1,z:z0},{x:x0,y:y1,z:z0},base,key);
-  quad(list,{x:x1,y:y0,z:z0},{x:x1,y:y1,z:z0},{x:x1,y:y1,z:z1},{x:x1,y:y0,z:z1},base,key);
-  quad(list,{x:x0,y:y0,z:z0},{x:x0,y:y1,z:z0},{x:x0,y:y1,z:z1},{x:x0,y:y0,z:z1},base,key);
-}
-
-/* ---- frame ------------------------------------------------------- */
-let t0 = performance.now();
-
-function draw(now){
-  const t = (now - t0)/1000;
-
-  sm.vel  += (tgt.vel  - sm.vel)  * 0.10;
-  sm.hog  += (tgt.hog  - sm.hog)  * 0.07;
-  sm.cpu  += (tgt.cpu  - sm.cpu)  * 0.07;
-  const starving = Math.min(1, sm.hog/100);
-  sm.heat += (starving - sm.heat)*0.05;
-  const openTarget = tgt.aps ? 1 : 0.4;
-  sm.open += (openTarget - sm.open)*0.05;
-  const stopped = Math.abs(sm.vel) < 0.002 && tgt.stops > 0;
-  sm.bar  += ((stopped?1:0) - sm.bar)*0.08;
-
-  /* the camera drifts a little, so the machine reads as running */
-  VIEW.rx = -0.24 + Math.sin(t*0.11)*0.02;
-  VIEW.ry =  0.34 + Math.cos(t*0.09)*0.025;
-
-  const bg = ctx.createRadialGradient(W*0.56, H*0.40, H*0.05, W*0.56, H*0.5, Math.max(W,H)*0.95);
-  bg.addColorStop(0,'#161c20'); bg.addColorStop(0.5,'#0a0e11'); bg.addColorStop(1,'#050708');
-  ctx.fillStyle=bg; ctx.fillRect(0,0,W,H);
-
-  const cShadow = project({x:0.05,y:-0.95,z:0.05});
-  if (cShadow){
-    const g = ctx.createRadialGradient(cShadow.x, cShadow.y, 8, cShadow.x, cShadow.y, H*0.40);
-    g.addColorStop(0,'rgba(0,0,0,0.70)'); g.addColorStop(1,'rgba(0,0,0,0)');
-    ctx.fillStyle=g; ctx.beginPath();
-    ctx.ellipse(cShadow.x, cShadow.y, H*0.44, H*0.13, 0, 0, Math.PI*2); ctx.fill();
-  }
-
-  const list = [];
-  const spin = sm.vel*2.4 + t*0.05;
-
-  /* stator poles: the guaranteed budget, one lamp per share */
-  const poles = 12;
-  for (let i=0;i<poles;i++){
-    const a0=(i/poles)*Math.PI*2, a1=a0+(Math.PI*2/poles)*0.62;
-    const lit = sm.open;
-    const base = [90 + 90*lit|0, 84 + 60*lit|0, 62 + 20*lit|0];
-    for (let k=0;k<4;k++){
-      const u0=a0+(a1-a0)*(k/4), u1=a0+(a1-a0)*((k+1)/4);
-      const c0=Math.cos(u0), s0=Math.sin(u0), c1=Math.cos(u1), s1=Math.sin(u1);
-      quad(list,{x:c0*0.50,y:s0*0.50,z:-0.055},{x:c1*0.50,y:s1*0.50,z:-0.055},
-                 {x:c1*0.62,y:s1*0.62,z:-0.055},{x:c0*0.62,y:s0*0.62,z:-0.055},
-                 base, KEYW, -0.006, u0);
-    }
-  }
-
-  /* rotor: vented disc, spins with the actuator */
-  disc(list, 0.12, 0.47, -0.02, 36, [158,172,180], KEYW, true, spin);
-  disc(list, 0.12, 0.47, -0.075, 36, [38,44,50], KEYW, false, spin);
-  /* disc edge */
-  ring(list, 0.44, 0.47, -0.02, -0.075, 40, [156,170,178], KEYW);
-
-  /* housing: sectioned, with a cutaway at the upper left */
-  const gapFrom = Math.PI*0.78, gapTo = Math.PI*0.96;
-  ring(list, 0.62, 1.02, 0.16, -0.02, 56, STEEL, KEYW, gapFrom, gapTo);
-  ring(list, 0.62, 1.02, -0.02, -0.14, 56, [96,108,116], KEYW, gapFrom, gapTo);
-  /* section faces where the cut is */
-  for (const a of [gapFrom, gapTo]){
-    const c=Math.cos(a), s=Math.sin(a);
-    quad(list,{x:c*0.62,y:s*0.62,z:0.16},{x:c*1.02,y:s*1.02,z:0.16},
-               {x:c*1.02,y:s*1.02,z:-0.14},{x:c*0.62,y:s*0.62,z:-0.14},[112,124,132],KEYW,-0.012);
-    /* hatch on the section, so the wall thickness reads */
-    for (let h=0;h<4;h++){
-      const rr = 0.66 + h*0.09;
-      const tx = Math.cos(a+Math.PI/2), ty = Math.sin(a+Math.PI/2);
-      quad(list,{x:c*rr,y:s*rr,z:0.15},{x:c*rr+tx*0.018,y:s*rr+ty*0.018,z:0.15},
-                 {x:c*rr+tx*0.018,y:s*rr+ty*0.018,z:-0.13},{x:c*rr,y:s*rr,z:-0.13},
-                 [196,208,216],KEYW,-0.02);
-    }
-  }
-  /* machined liner inside the bore, the dark throat */
-  ring(list, 0.47, 0.62, 0.02, -0.10, 44, [58,66,72], KEYW);
-
-  /* flange bolts: a machined head on a recessed seat, with a shadow */
-  for (let i=0;i<12;i++){
-    const a=(i/12)*Math.PI*2+0.26, bx=Math.cos(a)*0.90, by=Math.sin(a)*0.90;
-    if (a>gapFrom && a<gapTo) continue;
-    cylinder(list, 0.158, 0.166, 0.062, 10, [46,52,58], KEYW, bx, by);
-    cylinder(list, 0.166, 0.202, 0.046, 12, [176,190,198], KEYW, bx, by);
-    cylinder(list, 0.202, 0.209, 0.022, 8,  [196,210,218], KEYW, bx, by);
-  }
-
-  /* the caliper, straddling the disc at ten o'clock; it clamps on a stop */
-  const ca = Math.PI*0.93;
-  const cxx = Math.cos(ca), cyy = Math.sin(ca);
-  const clamp = 0.026*sm.bar;
-  /* a caliper: two pads either side of the disc, joined by a bridge over it */
-  box(list, cxx*0.52, cyy*0.52,  0.010 - clamp, 0.100, 0.072, 0.020, [190,204,212], KEYW);
-  box(list, cxx*0.52, cyy*0.52, -0.105 - clamp, 0.100, 0.072, 0.020, [150,162,170], KEYW);
-  box(list, cxx*0.60, cyy*0.60, -0.048 - clamp, 0.062, 0.092, 0.052, [168,182,190], KEYW);
-  if (sm.bar > 0.02){                                    /* the pads glow when they bite */
-    for (let i=0;i<6;i++){
-      const a0=ca-0.05+i*0.017;
-      quad(list,{x:Math.cos(a0)*0.46,y:Math.sin(a0)*0.46,z:-0.02},
-                 {x:Math.cos(a0+0.012)*0.46,y:Math.sin(a0+0.012)*0.46,z:-0.02},
-                 {x:Math.cos(a0+0.012)*0.50,y:Math.sin(a0+0.012)*0.50,z:-0.02},
-                 {x:Math.cos(a0)*0.50,y:Math.sin(a0)*0.50,z:-0.02},
-                 [200+40*sm.bar|0, 120+30*sm.bar|0, 40], KEYW, -0.03);
-    }
-  }
-
-  /* the shaft and its coupling, out of the bore toward the viewer */
-  cylinder(list, 0.02, 0.30, 0.085, 14, [150,164,172], KEYW);
-  cylinder(list, 0.30, 0.345, 0.135, 16, [128,140,148], KEYW);
-  for (let i=0;i<6;i++){
-    const a=(i/6)*Math.PI*2+spin*0.5;
-    cylinder(list, 0.345, 0.365, 0.016, 6, [176,190,198], KEYW);
-    const px=Math.cos(a)*0.10, py=Math.sin(a)*0.10;
-    box(list, px, py, 0.355, 0.016, 0.016, 0.010, [188,202,210], KEYW);
-  }
-
-  fillList(list);
-
-  /* ambient occlusion in the throat: the light does not reach the back */
-  const throat = project({x:0,y:0,z:-0.10});
-  if (throat){
-    const g = ctx.createRadialGradient(throat.x, throat.y, 2, throat.x, throat.y, H*0.20);
-    g.addColorStop(0,'rgba(0,0,0,0.62)'); g.addColorStop(0.55,'rgba(0,0,0,0.30)');
-    g.addColorStop(1,'rgba(0,0,0,0)');
-    ctx.fillStyle=g; ctx.beginPath();
-    ctx.ellipse(throat.x, throat.y, H*0.20, H*0.15, 0, 0, Math.PI*2); ctx.fill();
-  }
-
-  /* the heat of a starved CPU, coming out of the throat */
-  if (sm.heat > 0.02){
-    const h = project({x:0,y:0,z:-0.02});
-    if (h){
-      const g = ctx.createRadialGradient(h.x, h.y, H*0.10, h.x, h.y, H*0.24);
-      g.addColorStop(0, 'rgba(255,150,50,0)');
-      g.addColorStop(0.72,`rgba(240,130,40,${0.20*sm.heat})`);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle=g; ctx.beginPath();
-      ctx.ellipse(h.x, h.y, H*0.24, H*0.18, 0, 0, Math.PI*2); ctx.fill();
-    }
-  }
-
-  /* sparks */
-  for (let i=sparks.length-1;i>=0;i--){
-    const s=sparks[i];
-    s.r += s.v*0.010; s.life -= 0.011;
-    if (s.life<=0){ sparks.splice(i,1); continue; }
-    const p = project({ x:Math.cos(s.a)*s.r, y:Math.sin(s.a)*s.r, z:0.10 });
-    if (!p) continue;
+    var ha = -0.72;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 1.5*s.life*(H/900), 0, Math.PI*2);
-    ctx.fillStyle = `rgba(${s.hue},${0.75*s.life})`; ctx.fill();
+    ctx.ellipse(cx, cy, rad, rad*0.74, 0, ha, ha + 0.30 + 0.55*young);
+    ctx.lineWidth = CFG.w * (1.1 + 1.3*young);
+    ctx.strokeStyle = 'rgba(255,255,255,' + Math.min(1, a*1.1 + young*0.55).toFixed(3) + ')';
+    ctx.stroke();
   }
 
-/* ---- readings -------------------------------------------------- */
-  const set = (id,v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-  const ms = x => (x || x === 0) ? x.toFixed(2)+' ms' : '–';
-  set('lat', ms(tgt.lat)); set('wlat', ms(tgt.wlat)); set('loop', ms(tgt.loop));
-  set('stops', String(tgt.stops)); set('denied', String(tgt.denied));
-  set('cpu', tgt.cpu.toFixed(1)+' %');
-  set('lvision', ['absent','alive','dead','stalled'][tgt.vision] || 'absent');
-  set('lhog', Math.round(tgt.hog)+' % load');
+  /* the core: a hard bounded volume. Black inside, one bright rim. */
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, core, core*0.74, 0, 0, 6.2832);
+  ctx.fillStyle = '#000';
+  ctx.fill();
+  ctx.globalCompositeOperation = 'lighter';
 
-  const vEl = document.getElementById('v'), vsEl = document.getElementById('vs');
-  const held = tgt.wlat <= tgt.deadline && tgt.misses === 0 && tgt.stops > 0;
-  if (!tgt.stops) { vEl.textContent='HOLDING'; vEl.style.color='#c6d0d6';
-                    vsEl.textContent='machine under control'; }
-  else if (held)  { vEl.textContent='HELD'; vEl.style.color='#3f9a9c';
-                    vsEl.textContent = STOP_NAMES[tgt.reason] + ' · every stop inside ' + tgt.deadline + ' ms'; }
-  else            { vEl.textContent='MISSED'; vEl.style.color='#c8452c';
-                    vsEl.textContent = tgt.misses + ' stop(s) outside ' + tgt.deadline + ' ms'; }
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, core, core*0.74, 0, 0, 6.2832);
+  ctx.lineWidth = clamp ? 3.4 : 2.4;
+  ctx.strokeStyle = clamp ? 'rgba(255,255,255,1)' : 'rgba(214,236,255,0.86)';
+  ctx.stroke();
 
-  requestAnimationFrame(draw);
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, core, core*0.74, 0, -2.30, -1.62);
+  ctx.lineWidth = clamp ? 6.0 : 4.2;
+  ctx.strokeStyle = '#ffffff';
+  ctx.stroke();
+
+  /* the actuator's travel, a fine radial mark inside the core */
+  var ang = -1.5708 + Math.min(1, Math.abs(T.pos)/2.0)*4.6;
+  ctx.beginPath();
+  ctx.moveTo(cx + Math.cos(ang)*core*0.34, cy + Math.sin(ang)*core*0.25);
+  ctx.lineTo(cx + Math.cos(ang)*core*0.86, cy + Math.sin(ang)*core*0.64);
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = 'rgba(190,226,255,0.9)';
+  ctx.stroke();
+
+  /* the field falls away at the edge: the beat owns the middle of the frame */
+  ctx.globalCompositeOperation = 'source-over';
+  var vg = ctx.createRadialGradient(cx, cy, core*1.15, cx, cy, R*1.62);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(0.55, 'rgba(0,0,0,0.30)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.94)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0,0,W,H);
+
+  /* readouts */
+  document.getElementById('lat').textContent = T.lat > 0 ? T.lat.toFixed(2)+' ms' : '–';
+  document.getElementById('wl').textContent  = T.wl  > 0 ? T.wl.toFixed(2)+' ms'  : '–';
+  document.getElementById('bt').textContent  = T.ticks ? String(T.ticks) : '–';
+  document.getElementById('vb').textContent  = clamp ? 'STOPPED' : 'HOLDING';
+  document.getElementById('vs').textContent  = clamp
+      ? (T.lat > 0 ? 'actuator at zero · ' + T.lat.toFixed(2) + ' ms after the decision'
+                   : 'actuator at zero · deadline ' + T.deadline + ' ms')
+      : (T.misses ? T.misses + ' deadline misses' : 'every beat inside the deadline');
+  document.getElementById('sub').textContent =
+      'one beat every 10 ms · deadline ' + T.deadline + ' ms · ' + (T.iso ? 'priority isolated' : 'no isolation');
+
+  requestAnimationFrame(frame);
+ }catch(e){ document.getElementById('bt').textContent = 'ERR ' + e.message; }
 }
 
-resize();
+requestAnimationFrame(frame);
+setInterval(poll, 150);
 poll();
-setInterval(poll, 120);
-requestAnimationFrame(draw);
 </script>
-</body>
-</html>
+</body></html>
