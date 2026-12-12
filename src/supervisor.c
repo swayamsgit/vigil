@@ -273,7 +273,13 @@ int main(int argc, char **argv)
             /* pulse */
             if (msg.pulse.code == _PULSE_CODE_DISCONNECT) {
                 int32_t scoid = msg.pulse.value.sival_int;
-                ConnectDetach(scoid);
+                /* The kernel has already detached the connection; calling
+                 * ConnectDetach on it again is at best redundant. */
+                if (tel) {
+                    vg_tel_begin(tel);
+                    tel->dbg_scoid = -2;      /* a disconnect pulse arrived */
+                    vg_tel_end(tel);
+                }
                 if (scoid == vision_scoid) {
                     vision_state = 2;
                     vision_scoid = -1;
