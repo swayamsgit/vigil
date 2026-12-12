@@ -34,9 +34,11 @@ int main(int argc, char **argv)
 
     iso = vg_apply_priority_env("VG_PRIORITY");
 
-    sp.sched_priority = 45;               /* above the supervisor */
-    if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp) != EOK)
-        fprintf(stderr, "watchdog: SCHED_FIFO refused: %s\n", strerror(errno));
+    if (iso <= 0) {
+        sp.sched_priority = 45;           /* above the supervisor by default */
+        if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp) != EOK)
+            fprintf(stderr, "watchdog: SCHED_FIFO refused: %s\n", strerror(errno));
+    }
 
     for (int i = 0; i < 50 && plant_fd < 0; i++) {
         plant_fd = open(VG_PLANT_PATH, O_RDWR);

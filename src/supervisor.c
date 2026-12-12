@@ -192,9 +192,11 @@ int main(int argc, char **argv)
     /* The partition this loop is promised. */
     iso = vg_apply_priority_env("VG_PRIORITY");
 
-    sp.sched_priority = 40;
-    if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp) != EOK)
-        fprintf(stderr, "supervisor: SCHED_FIFO refused: %s\n", strerror(errno));
+    if (iso <= 0) {
+        sp.sched_priority = 40;           /* no launcher, keep a sane level */
+        if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp) != EOK)
+            fprintf(stderr, "supervisor: SCHED_FIFO refused: %s\n", strerror(errno));
+    }
 
     /* Telemetry first, so the UI has something to read immediately. */
     tel = vg_telemetry_open(1, 1);

@@ -29,6 +29,7 @@
 #define SAFETY_PRIO     60
 #define ADAPTIVE_PRIO   20
 #define HOG_PRIO        55
+#define CONTROL_SAFETY_PRIO 30
 
 typedef struct {
     pid_t plant, supervisor, watchdog, vision, loadgen, uiserver;
@@ -95,8 +96,11 @@ int main(int argc, char **argv)
     /* The control run is the headline, not a footnote: with isolation off,
      * the safety loop and the CPU hog run at the same priority, so the hog
      * can hold the CPU for a whole timeslice and the deadline should break. */
-    int safety_prio   = isolation ? SAFETY_PRIO   : HOG_PRIO;
-    int adaptive_prio = isolation ? ADAPTIVE_PRIO : HOG_PRIO;
+    /* With isolation on, the loop sits above the hog and cannot be
+     * displaced. With it off, the hog sits above the loop, which is what a
+     * system without a priority guarantee actually looks like. */
+    int safety_prio   = isolation ? SAFETY_PRIO   : CONTROL_SAFETY_PRIO;
+    int adaptive_prio = ADAPTIVE_PRIO;
     int hog_prio      = HOG_PRIO;
 
     snprintf(safety_env,   sizeof(safety_env),   "%d", safety_prio);
@@ -107,8 +111,8 @@ int main(int argc, char **argv)
         printf("launch: isolation ON - safety %d, everything else %d, hog %d (SCHED_FIFO)\n",
                safety_prio, adaptive_prio, hog_prio);
     else
-        printf("launch: isolation OFF - safety and hog both at %d, so the hog can starve the loop\n",
-               HOG_PRIO);
+        printf("launch: isolation OFF - the hog at %d now outranks the safety loop at %d\n",
+               HOG_PRIO, CONTROL_SAFETY_PRIO);
 
     k.plant      = start("./plant", plant_argv, safety_env);
     k.supervisor = start("./supervisor", super_argv, safety_env);
@@ -163,7 +167,8 @@ int main(int argc, char **argv)
 
     printf("launch: T+20  verdict follows\n"); fflush(stdout);
     printf("\n=== verdict =================================================\n");
-    printf("isolation             %s\n", isolation ? "ON (safety at 60, hog at 55)" : "OFF (control run: safety and hog both at 55)");
+    printf("isolation             %s\n", isolation ? "ON (safety at 60, hog at 55)"
+                                                      : "OFF (control run: safety at 30, hog at 55)");
     printf("safety loop           %u ticks, worst wake %.2f ms\n", tel->loop_ticks, tel->loop_worst_ms);
     printf("proposals             %u (%u allowed, %u refused)\n", tel->proposals, tel->allowed, tel->denied);
     printf("stops                 %u\n", tel->stops);

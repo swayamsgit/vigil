@@ -27,19 +27,29 @@
 static volatile int running = 1;
 static double sink;
 
+static int iso_level;
+
 static void *hog(void *arg)
 {
     struct sched_param sp;
     unsigned long i = (unsigned long)(uintptr_t)arg;
     double x = 1.0 + (double)(i % 7);
 
-    sp.sched_priority = HOG_PRIORITY;
+    sp.sched_priority = (iso_level > 0) ? iso_level : HOG_PRIORITY;
     pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
 
     while (running) {
         for (int k = 0; k < 200000; k++)
             x = x * 1.0000001 + 0.0000001;
         if (x > 1e9) x = 1.0;
+        /* Yield for a moment every burst. A hog that never yields also
+         * starves the serial driver, and then there is no console left to
+         * read the result from. This still keeps the CPU busy and still
+         * outranks everything below it. */
+        {
+            struct timespec ts = { 0, 100000 };   /* 100 us */
+            nanosleep(&ts, NULL);
+        }
     }
     sink = x;
     return NULL;
@@ -65,6 +75,7 @@ int main(int argc, char **argv)
     }
 
     iso = vg_apply_priority_env("VG_PRIORITY");
+    iso_level = (iso > 0) ? vg_priority_env("VG_PRIORITY") : -1;
     tel = vg_telemetry_open(0, 50);
 
     printf("loadgen: %d spinning threads at priority %d, partitions %s%s\n",
