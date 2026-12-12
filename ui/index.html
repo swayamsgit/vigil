@@ -86,7 +86,9 @@ let sparks = [], lastEventTime = 0;
  * cannot tell the difference, which is the point: the replay is the same
  * interface reading the same numbers, at four frames a second.
  * ------------------------------------------------------------------ */
-const CAP = new URLSearchParams(location.search).get('capture');
+const PARAMS = new URLSearchParams(location.search);
+const CAP = PARAMS.get('capture');
+const AT  = PARAMS.get('at');            /* hold the recording at this second */
 let frames = null, capT0 = 0, capEnd = 0;
 
 function applyFrame(j) {
@@ -119,7 +121,8 @@ async function poll() {
       } catch (e) { return; }
     }
     if (!frames || !frames.length) return;
-    const el = (performance.now() - capT0) / 1000;
+    const el = AT !== null ? parseFloat(AT) : (performance.now() - capT0) / 1000;
+    if (AT !== null) { lastEventTime = 0; }
     if (el > capEnd + 2.0) { capT0 = performance.now(); lastEventTime = 0; return; }
     let i = 0;
     while (i + 1 < frames.length && frames[i + 1].t <= el) i++;
