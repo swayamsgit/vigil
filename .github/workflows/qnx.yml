@@ -123,27 +123,50 @@ jobs:
         run: |
           . "$HOME/qnx800/qnxsdp-env.sh"
           cd "$HOME/vm"
-          mkqnximage --type=qemu --run=-h
-          IP=$(mkqnximage --type=qemu --getip)
-          echo "guest at $IP"
-          echo "GUEST_IP=$IP" >> "$GITHUB_ENV"
+          ls -la output
+          IFS_IMG=$(ls output/ifs.bin 2>/dev/null || ls output/*ifs* 2>/dev/null | head -1)
+          DISK=$(ls output/disk*.vmdk 2>/dev/null || ls output/disk*.img 2>/dev/null | head -1)
+          echo "ifs=$IFS_IMG disk=$DISK"
+          test -n "$IFS_IMG" && test -n "$DISK" || { echo "no bootable image was produced"; exit 1; }
+          # User-mode networking with a fixed host forward: no bridge, no
+          # address discovery, and the serial console lands in a file we keep.
+          nohup qemu-system-x86_64 -m 1G -smp 2 -cpu max \
+            -kernel "$IFS_IMG" -drive file="$DISK",if=ide,format=vmdk \
+            -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22 \
+            -device virtio-net-pci,netdev=n0 \
+            -display none -vga none -serial "file:$RUNNER_TEMP/serial.log" \
+            > "$RUNNER_TEMP/qemu.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/qemu.pid"
+          up=0
+          for i in $(seq 1 60); do
+            if ssh -p 2222 -i "$HOME/.ssh/id_rsa" -o StrictHostKeyChecking=no \
+                   -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 \
+                   root@127.0.0.1 true 2>/dev/null; then
+              echo "guest answered ssh after $i tries"
+              up=1
+              break
+            fi
+            sleep 3
+          done
+          echo "---- serial console ----"
+          tail -60 "$RUNNER_TEMP/serial.log" || true
+          echo "---- qemu stderr ----"
+          tail -20 "$RUNNER_TEMP/qemu.log" || true
+          test "$up" = "1" || { echo "the guest never answered"; exit 1; }
 
       - name: Deploy Vigil into the guest
         run: |
-          ssh-keygen -R "$GUEST_IP" || true
-          S="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@$GUEST_IP"
+          S="ssh -p 2222 -i $HOME/.ssh/id_rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1"
+          SC="scp -P 2222 -i $HOME/.ssh/id_rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
           $S "mkdir -p /vigil/ui"
-          scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-              plant supervisor watchdog vision loadgen telemetry uiserver launch \
-              "root@$GUEST_IP:/vigil/"
-          scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-              ui/index.html "root@$GUEST_IP:/vigil/ui/"
-          $S "chmod +x /vigil/*; ls -la /vigil"
+          $SC plant supervisor watchdog vision loadgen telemetry uiserver launch root@127.0.0.1:/vigil/
+          $SC ui/index.html root@127.0.0.1:/vigil/ui/
+          $S "chmod +x /vigil/*; ls -la /vigil; uname -a"
 
       - name: Run the fault timeline in the guest
         id: demo
         run: |
-          S="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@$GUEST_IP"
+          S="ssh -p 2222 -i $HOME/.ssh/id_rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1"
           set +e
           $S "cd /vigil && ./launch --auto" 2>&1 | tee "$RUNNER_TEMP/demo.log"
           RC=${PIPESTATUS[0]}
@@ -153,7 +176,7 @@ jobs:
 
       - name: Control run with the isolation off
         run: |
-          S="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@$GUEST_IP"
+          S="ssh -p 2222 -i $HOME/.ssh/id_rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1"
           $S "cd /vigil && ./launch --auto --no-isolation" 2>&1 | tee "$RUNNER_TEMP/control.log" || true
 
       - name: Capture the interface from the live machine
@@ -161,8 +184,8 @@ jobs:
           sudo apt-get install -y -qq chromium-browser || sudo snap install chromium || true
           CH=$(command -v chromium-browser || command -v chromium || echo "")
           if [ -n "$CH" ]; then
-            ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-                -L 8080:127.0.0.1:8080 root@$GUEST_IP -N &
+            ssh -p 2222 -i "$HOME/.ssh/id_rsa" -o StrictHostKeyChecking=no \
+                -o UserKnownHostsFile=/dev/null -N -L 8080:127.0.0.1:8080 root@127.0.0.1 &
             sleep 4
             "$CH" --headless --disable-gpu --no-sandbox --hide-scrollbars \
                   --window-size=1600,900 --virtual-time-budget=6000 \
@@ -177,6 +200,7 @@ jobs:
           name: vigil-evidence
           path: |
             ${{ runner.temp }}/demo.log
+            ${{ runner.temp }}/serial.log
             ${{ runner.temp }}/control.log
             ${{ runner.temp }}/interface.png
           if-no-files-found: warn
