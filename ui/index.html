@@ -68,10 +68,16 @@ function buildSpline(frames){
     ys.push(((frames[i].data.machine||{}).position)||0);
     if (frames[i].data.decisions && frames[i].data.decisions.stops > 0 && STOP_T === null){
       STOP_T = frames[i].t;
-      /* how fast the joints were travelling when the decision landed, taken
-         from the two samples either side of the stop itself */
-      if (i > 0 && frames[i].t > frames[i-1].t)
-        STOP_V = Math.abs(ys[i]-ys[i-1])/(frames[i].t-frames[i-1].t);
+      /* how fast the machine was travelling when the decision landed. The
+         driver's own applied velocity in the last sample before the stop is
+         the honest number: the stop interrupts that velocity, so the gap
+         between two samples understates it. */
+      if (i > 0){
+        var mv = (frames[i-1].data.machine||{});
+        STOP_V = Math.abs(mv.applied_velocity || 0);
+        if (!STOP_V && frames[i].t > frames[i-1].t)
+          STOP_V = Math.abs(ys[i]-ys[i-1])/(frames[i].t-frames[i-1].t);
+      }
     }
   }
   for (i=0;i<n-1;i++){ var h = xs[i+1]-xs[i]; d.push(h>0 ? (ys[i+1]-ys[i])/h : 0); }

@@ -71,7 +71,7 @@ int main(int argc, char **argv)
     char   *super_argv[]     = { "supervisor", NULL };
     char   *watch_argv[]     = { "watchdog", NULL };
     char   *vision_argv[]    = { "vision", "--sweep", "1.9", "9", NULL };
-    char   *stall_argv[]     = { "vision", "--sweep", "1.9", "9", "--stall", "6", NULL };
+    char   *stall_argv[]     = { "vision", "--sweep", "1.9", "9", "--stall", "13.3", NULL };
     char   threads_arg[8]    = "4";
     char   *load_argv[]      = { "loadgen", "--threads", threads_arg, NULL };
     char   *ui_argv[]        = { "uiserver", "ui/index.html", NULL };
@@ -170,11 +170,11 @@ int main(int argc, char **argv)
     printf("launch: T+0   machine running under vision control\n"); fflush(stdout);
     sleep(6);
     if (stall_fault) {
-        /* The planner is alive, scheduled and silent. Nothing the kernel can
-         * report: the only way to notice this is the safety loop's own
-         * heartbeat deadline, which means the loop has to get the CPU. This
-         * is the fault that isolation is for. */
-        printf("launch: T+6   FAULT 1: the planner goes quiet, still alive\n"); fflush(stdout);
+        /* Held back until the CPU is already taken. A planner that goes
+         * quiet on an idle machine proves nothing: any scheduler notices it.
+         * The fault is timed to land three seconds into the starvation, so
+         * the deadline has to be met by a loop that can still get the CPU. */
+        printf("launch: T+6   the planner is still answering\n"); fflush(stdout);
     } else {
         printf("launch: T+6   FAULT 1: killing the vision process\n"); fflush(stdout);
         stop(k.vision, "vision");
@@ -191,15 +191,19 @@ int main(int argc, char **argv)
     sleep(4);
 
     if (stall_fault) {
-        printf("launch: T+14  the planner is still quiet and still alive\n"); fflush(stdout);
+        printf("launch: T+12  the planner is still answering, and the CPU is fully taken\n");
+        fflush(stdout);
+        usleep(1300000);                 /* T+13.3: the fault lands under load */
+        printf("launch: T+13  FAULT 1: the planner goes quiet, still alive\n");
+        fflush(stdout);
     } else {
         printf("launch: T+14  FAULT 3: killing the vision process while the CPU is starved\n"); fflush(stdout);
         stop(k.vision, "vision");
         k.vision = -1;
     }
-    sleep(4);
+    sleep(6);
 
-    printf("launch: T+18  releasing the CPU\n"); fflush(stdout);
+    printf("launch: T+19  releasing the CPU\n"); fflush(stdout);
     stop(k.loadgen, "loadgen");
     k.loadgen = -1;
     sleep(2);
