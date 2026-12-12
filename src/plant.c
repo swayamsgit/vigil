@@ -178,6 +178,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
          * offset this SDK uses. The first run that read only one of them
          * reported zero stops from a plant that had stopped the machine. */
         vg_plant_state_t *st2 = (vg_plant_state_t *)((char *)data + 8);
+        static int dumped;
         plant_lock();
         st->position            = g.position;
         st->velocity            = g.velocity;
@@ -194,6 +195,15 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         st->refused             = g.refused;
         memcpy(st2, st, sizeof(*st));
         plant_unlock();
+        if (dumped < 1) {
+            const unsigned char *b = (const unsigned char *)msg;
+            char hex[3 * 48 + 1];
+            int  n = 0;
+            dumped++;
+            for (int i = 0; i < 48; i++)
+                n += snprintf(hex + (size_t)n, sizeof(hex) - (size_t)n, "%02x", b[i]);
+            fprintf(stderr, "plant: first GET_STATE bytes: %s\n", hex);
+        }
         nbytes = sizeof(*st) + 8;
         break;
     }
@@ -272,6 +282,16 @@ int main(int argc, char **argv)
         fprintf(stderr, "plant: cannot start the machine thread\n");
         return 1;
     }
+
+    /* The devctl payload offset has cost me two runs of wrong numbers.
+     * Print what this build actually believes instead of guessing again. */
+    fprintf(stderr, "plant: devctl sizeof(io_devctl_t)=%u sizeof(i)=%u "
+                    "sizeof(o)=%u state=%u reg=%u\n",
+            (unsigned)sizeof(io_devctl_t),
+            (unsigned)sizeof(((io_devctl_t *)0)->i),
+            (unsigned)sizeof(((io_devctl_t *)0)->o),
+            (unsigned)sizeof(vg_plant_state_t),
+            (unsigned)sizeof(vg_register_devctl_t));
 
     printf("plant: actuator at %s, deadman %d ms, 200 Hz model\n",
            VG_PLANT_PATH, VG_PLANT_DEADMAN_MS);
