@@ -177,6 +177,45 @@ jobs:
             done
           ) &
           RECORDER=$!
+
+          # A live window, if the interface answers at all. A quick tunnel
+          # needs no account and no card, and it dies with this job, which is
+          # exactly what it is for: a few minutes of the real thing.
+          URL=""
+          for i in $(seq 1 30); do
+            if curl -s --max-time 2 -o /dev/null http://127.0.0.1:18080/telemetry.json; then
+              echo "the interface answered after $((i * 2))s"
+              break
+            fi
+            sleep 2
+          done
+          if curl -fsSL -o "$RUNNER_TEMP/cloudflared" \
+               https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64; then
+            chmod +x "$RUNNER_TEMP/cloudflared"
+            nohup "$RUNNER_TEMP/cloudflared" tunnel --no-autoupdate \
+              --url http://127.0.0.1:18080 > "$RUNNER_TEMP/tunnel.log" 2>&1 &
+            echo $! > "$RUNNER_TEMP/tunnel.pid"
+            for i in $(seq 1 30); do
+              URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$RUNNER_TEMP/tunnel.log" 2>/dev/null | head -1)
+              [ -n "$URL" ] && break
+              sleep 2
+            done
+          else
+            echo "cloudflared would not download; no live window this run"
+          fi
+          if [ -n "$URL" ]; then
+            echo "LIVE INTERFACE (this run only, gone when the job ends): $URL"
+            {
+              echo "### Live interface, this run only"
+              echo ""
+              echo "$URL"
+              echo ""
+              echo "The guest is up for the next few minutes. This link stops working when the job ends."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "no live window: the tunnel did not come up"
+          fi
+
           # Two runs of the timeline, about 25 s each, plus boot time.
           for i in $(seq 1 45); do
             if grep -q "VIGIL: done" "$RUNNER_TEMP/serial.log" 2>/dev/null; then
@@ -186,6 +225,7 @@ jobs:
             sleep 10
           done
           kill "$RECORDER" 2>/dev/null || true
+          [ -f "$RUNNER_TEMP/tunnel.pid" ] && kill "$(cat "$RUNNER_TEMP/tunnel.pid")" 2>/dev/null || true
           kill "$(cat "$RUNNER_TEMP/qemu.pid")" 2>/dev/null || true
           if [ -s "$RUNNER_TEMP/frames.ndjson" ]; then
             jq -s '{frames: [to_entries[] | {t: (.key * 0.25), data: .value}]}' \
@@ -209,6 +249,7 @@ jobs:
             ${{ runner.temp }}/serial.log
             ${{ runner.temp }}/control.log
             ${{ runner.temp }}/interface.png
+            ui/capture.json
           if-no-files-found: warn
 
       - name: Gate on the deadline

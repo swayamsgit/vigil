@@ -33,6 +33,14 @@ echo "=== VIGIL: control run, isolation off ==="
 cd /system/vigil && ./launch --auto --no-isolation
 echo "VIGIL: control exit=$?"
 cat /dev/shmem/vigil-verdict.txt
+echo "=== VIGIL: stalled planner, isolation on ==="
+cd /system/vigil && ./launch --auto --fault stall
+echo "VIGIL: stall isolated exit=$?"
+cat /dev/shmem/vigil-verdict.txt
+echo "=== VIGIL: stalled planner, isolation off ==="
+cd /system/vigil && ./launch --auto --no-isolation --fault stall
+echo "VIGIL: stall control exit=$?"
+cat /dev/shmem/vigil-verdict.txt
 echo "=== VIGIL: done ==="
 EOS
 

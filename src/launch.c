@@ -65,11 +65,13 @@ int main(int argc, char **argv)
     kids_t k;
     int    auto_run = 0, isolation = 1;
     int    threads = 0;
+    int    stall_fault = 0;
     char   safety_env[16], adaptive_env[16], hog_env[16];
     char   *plant_argv[]     = { "plant", NULL };
     char   *super_argv[]     = { "supervisor", NULL };
     char   *watch_argv[]     = { "watchdog", NULL };
     char   *vision_argv[]    = { "vision", "--target", "2.0", NULL };
+    char   *stall_argv[]     = { "vision", "--target", "2.0", "--stall", "6", NULL };
     char   threads_arg[8]    = "4";
     char   *load_argv[]      = { "loadgen", "--threads", threads_arg, NULL };
     char   *ui_argv[]        = { "uiserver", "ui/index.html", NULL };
@@ -84,6 +86,8 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--auto")) auto_run = 1;
         else if (!strcmp(argv[i], "--no-isolation") || !strcmp(argv[i], "--no-partitions")) isolation = 0;
         else if (!strcmp(argv[i], "--threads") && i + 1 < argc) threads = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--fault") && i + 1 < argc)
+            stall_fault = !strcmp(argv[++i], "stall");
     }
     if (threads <= 0) {
         long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
@@ -155,7 +159,7 @@ int main(int argc, char **argv)
     }
 
     sleep(2);
-    k.vision = start("./vision", vision_argv, adaptive_env);
+    k.vision = start("./vision", stall_fault ? stall_argv : vision_argv, adaptive_env);
 
     if (!auto_run) {
         printf("launch: running. Kill the vision process, or start loadgen, when you are ready.\n");
@@ -165,22 +169,34 @@ int main(int argc, char **argv)
 
     printf("launch: T+0   machine running under vision control\n"); fflush(stdout);
     sleep(6);
-    printf("launch: T+6   FAULT 1: killing the vision process\n"); fflush(stdout);
-    stop(k.vision, "vision");
-    k.vision = -1;
-    sleep(2);
+    if (stall_fault) {
+        /* The planner is alive, scheduled and silent. Nothing the kernel can
+         * report: the only way to notice this is the safety loop's own
+         * heartbeat deadline, which means the loop has to get the CPU. This
+         * is the fault that isolation is for. */
+        printf("launch: T+6   FAULT 1: the planner goes quiet, still alive\n"); fflush(stdout);
+    } else {
+        printf("launch: T+6   FAULT 1: killing the vision process\n"); fflush(stdout);
+        stop(k.vision, "vision");
+        k.vision = -1;
+        sleep(2);
 
-    printf("launch: T+8   restarting vision\n"); fflush(stdout);
-    k.vision = start("./vision", vision_argv, adaptive_env);
+        printf("launch: T+8   restarting vision\n"); fflush(stdout);
+        k.vision = start("./vision", vision_argv, adaptive_env);
+    }
     sleep(2);
 
     printf("launch: T+10  FAULT 2: %d spinning threads at priority 55\n", threads); fflush(stdout);
     k.loadgen = start("./loadgen", load_argv, hog_env);
     sleep(4);
 
-    printf("launch: T+14  FAULT 3: killing the vision process while the CPU is starved\n"); fflush(stdout);
-    stop(k.vision, "vision");
-    k.vision = -1;
+    if (stall_fault) {
+        printf("launch: T+14  the planner is still quiet and still alive\n"); fflush(stdout);
+    } else {
+        printf("launch: T+14  FAULT 3: killing the vision process while the CPU is starved\n"); fflush(stdout);
+        stop(k.vision, "vision");
+        k.vision = -1;
+    }
     sleep(4);
 
     printf("launch: T+18  releasing the CPU\n"); fflush(stdout);
@@ -218,6 +234,8 @@ int main(int argc, char **argv)
     fflush(stdout);
 
     printf("\n=== verdict =================================================\n");
+    printf("fault                 %s\n", stall_fault ? "the planner goes quiet and stays alive"
+                                                        : "the planner is killed");
     printf("isolation             %s\n", isolation ? "ON (safety at 60, hog at 55)"
                                                       : "OFF (control run: safety at 30, hog at 55)");
     printf("safety loop           %u ticks, worst wake %.2f ms\n", tel->loop_ticks, tel->loop_worst_ms);
@@ -251,9 +269,10 @@ int main(int argc, char **argv)
     {
         FILE *f = fopen("/dev/shmem/vigil-verdict.txt", "w");
         if (f) {
-            fprintf(f, "isolation=%s stops=%u deadman=%u latches=%u disconnects=%u "
+            fprintf(f, "fault=%s isolation=%s stops=%u deadman=%u latches=%u disconnects=%u "
                        "detect_ms=%.2f stop_ms=%.2f worst_stop_ms=%.2f cmds=%u ticks=%u scoid=%d hb_age_ms=%.0f result=%s\n",
-                    isolation ? "on" : "off", pst.stops, pst.deadman_trips,
+                    stall_fault ? "stall" : "kill", isolation ? "on" : "off",
+                    pst.stops, pst.deadman_trips,
                     tel->latches, tel->disconnects, tel->stop_detect_ms,
                     pst.last_stop_latency_ms, pst.worst_stop_latency_ms, pst.commands,
                     tel->loop_ticks, tel->dbg_scoid, tel->dbg_hb_age_ms,
