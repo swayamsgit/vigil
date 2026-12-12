@@ -81,9 +81,15 @@ let tgt = { lat:0, wlat:0, loop:0, stops:0, denied:0, cpu:0, vision:0, hog:0,
 let sm  = { vel:0, hog:0, cpu:0, open:0, bar:0, heat:0 };
 let sparks = [], lastEventTime = 0;
 
-async function poll() {
-  try {
-    const j = await (await fetch('/telemetry.json', { cache:'no-store' })).json();
+/* ---- one reading, live or recorded -------------------------------
+ * ?capture=capture.json plays a recording made inside the guest. The page
+ * cannot tell the difference, which is the point: the replay is the same
+ * interface reading the same numbers, at four frames a second.
+ * ------------------------------------------------------------------ */
+const CAP = new URLSearchParams(location.search).get('capture');
+let frames = null, capT0 = 0, capEnd = 0;
+
+function applyFrame(j) {
     tgt.lat = j.stop.last_ms; tgt.wlat = j.stop.worst_ms;
     tgt.loop = j.loop.worst_ms; tgt.cpu = j.loop.cpu_pct;
     tgt.stops = j.decisions.stops; tgt.denied = j.decisions.denied;
@@ -100,6 +106,28 @@ async function poll() {
         sparks.push({ a:Math.random()*Math.PI*2, r:0.44+Math.random()*0.08,
                       v:0.10+Math.random()*0.55, life:1, hue:hot });
     }
+}
+
+async function poll() {
+  if (CAP) {
+    if (!frames) {
+      try {
+        const doc = await (await fetch(CAP, { cache:'no-store' })).json();
+        frames = doc.frames || [];
+        capEnd = frames.length ? frames[frames.length - 1].t : 0;
+        capT0 = performance.now();
+      } catch (e) { return; }
+    }
+    if (!frames || !frames.length) return;
+    const el = (performance.now() - capT0) / 1000;
+    if (el > capEnd + 2.0) { capT0 = performance.now(); lastEventTime = 0; return; }
+    let i = 0;
+    while (i + 1 < frames.length && frames[i + 1].t <= el) i++;
+    applyFrame(frames[i].data);
+    return;
+  }
+  try {
+    applyFrame(await (await fetch('/telemetry.json', { cache:'no-store' })).json());
   } catch (e) { /* guest not up yet */ }
 }
 

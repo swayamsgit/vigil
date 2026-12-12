@@ -7,3 +7,4 @@ telemetry
 uiserver
 launch
 *.o
+ui/capture.json
