@@ -116,6 +116,10 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         plant_lock();
         int role = role_of(scoid);
         if (role != VG_ROLE_SUPERVISOR) {
+            static int said;
+            if (said++ < 3)
+                fprintf(stderr, "plant: velocity refused, scoid %d has role %d (clients %d)\n",
+                        scoid, role, g.nclients);
             plant_unlock();
             return EPERM;
         }
@@ -137,12 +141,9 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
 
     case DCMD_VG_STOP: {
         vg_actuator_cmd_t *cmd = (vg_actuator_cmd_t *)data;
+        /* A stop is accepted from anyone. Refusing one because a client is
+         * not on a list would be the wrong way round for a safety device. */
         plant_lock();
-        int role = role_of(scoid);
-        if (role != VG_ROLE_SUPERVISOR && role != VG_ROLE_WATCHDOG) {
-            plant_unlock();
-            return EPERM;
-        }
         plant_stop_locked((int32_t)cmd->generation, cmd->trigger_ns);
         plant_unlock();
         status = 0;
