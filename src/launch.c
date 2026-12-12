@@ -161,6 +161,7 @@ int main(int argc, char **argv)
         return 2;
     }
 
+    printf("launch: T+20  verdict follows\n"); fflush(stdout);
     printf("\n=== verdict =================================================\n");
     printf("isolation             %s\n", isolation ? "ON (safety at 60, hog at 55)" : "OFF (control run: safety and hog both at 55)");
     printf("safety loop           %u ticks, worst wake %.2f ms\n", tel->loop_ticks, tel->loop_worst_ms);
@@ -177,6 +178,19 @@ int main(int argc, char **argv)
     printf("RESULT: %s\n", pass ? "HELD - every stop landed inside the deadline"
                                 : "MISSED - a stop landed outside the deadline");
     fflush(stdout);
+
+    /* The console can be starved by the CPU hog, so leave the verdict
+     * somewhere a shell can still read it afterwards. */
+    {
+        FILE *f = fopen("/dev/shmem/vigil-verdict.txt", "w");
+        if (f) {
+            fprintf(f, "isolation=%s stops=%u misses=%u worst_stop_ms=%.2f ticks=%u result=%s\n",
+                    isolation ? "on" : "off", tel->stops, tel->deadline_misses,
+                    tel->worst_stop_latency_ms, tel->loop_ticks,
+                    pass ? "HELD" : "MISSED");
+            fclose(f);
+        }
+    }
 
     stop(k.vision, "vision");
     stop(k.supervisor, "supervisor");

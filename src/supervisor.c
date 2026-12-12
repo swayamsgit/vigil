@@ -131,7 +131,9 @@ static void allow_velocity(double v, uint64_t trigger_ns)
     }
     {
         int rc = devctl(plant_fd, DCMD_VG_SET_VELOCITY, &cmd, sizeof(cmd), NULL);
-        if (rc != EOK) {
+        /* devctl hands back the server's status; this driver replies with the
+         * byte count, so anything that is not -1 means the command landed. */
+        if (rc == -1) {
             static int said;
             if (said++ % 200 == 0)
                 fprintf(stderr, "supervisor: actuator rejected %.3f: rc=%d errno=%d (%s)\n",

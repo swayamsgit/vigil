@@ -27,8 +27,12 @@ echo "=== VIGIL: what landed in the image ==="
 ls -la /system/vigil || echo "no /system/vigil"
 echo "=== VIGIL: isolated run ==="
 cd /system/vigil && ./launch --auto
+echo "VIGIL: isolated exit=$?"
+cat /dev/shmem/vigil-verdict.txt
 echo "=== VIGIL: control run, isolation off ==="
 cd /system/vigil && ./launch --auto --no-isolation
+echo "VIGIL: control exit=$?"
+cat /dev/shmem/vigil-verdict.txt
 echo "=== VIGIL: done ==="
 EOS
 
