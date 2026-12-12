@@ -103,8 +103,7 @@ int main(int argc, char **argv)
         }
 
         memset(&st, 0, sizeof(st));
-        if (plant_fd >= 0)
-            devctl(plant_fd, DCMD_VG_GET_STATE, &st, sizeof(st), NULL);
+        (void)vg_plant_state(plant_fd, &st);
 
         cmd = clamp(0.8 * (target - st.position), -0.8, 0.8);
 

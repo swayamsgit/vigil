@@ -77,7 +77,7 @@ static void refresh_command(void)
  * sleeps through the fault. */
 static void *tick_thread(void *arg)
 {
-    int      chid = (int)(intptr_t)arg;
+    int      coid = (int)(intptr_t)arg;
     uint64_t period = (uint64_t)VG_LOOP_PERIOD_MS * 1000000ull;
     uint64_t next = vg_now_ns() + period;
 
@@ -85,7 +85,7 @@ static void *tick_thread(void *arg)
         struct timespec ts = { (time_t)(next / 1000000000ull),
                                (long)(next % 1000000000ull) };
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
-        MsgSendPulse(chid, SIGEV_PULSE_PRIO_INHERIT, VG_PULSE_TICK, 0);
+        MsgSendPulse(coid, SIGEV_PULSE_PRIO_INHERIT, VG_PULSE_TICK, 0);
         next += period;
         if (next + period < vg_now_ns())
             next = vg_now_ns() + period;
@@ -145,7 +145,7 @@ static void latch_stop(int reason, const char *text, uint64_t trigger_ns)
         fprintf(stderr, "supervisor: stop rejected by plant: %s\n", strerror(errno));
 
     memset(&st, 0, sizeof(st));
-    if (plant_fd >= 0 && devctl(plant_fd, DCMD_VG_GET_STATE, &st, sizeof(st), NULL) == EOK) {
+    if (vg_plant_state(plant_fd, &st) == 0) {
         stop_last_ms = st.last_stop_latency_ms;
         if (stop_last_ms > stop_worst_ms)
             stop_worst_ms = stop_last_ms;
@@ -309,11 +309,16 @@ int main(int argc, char **argv)
 
     {
         pthread_t tid;
+        int coid = ConnectAttach(0, 0, attach->chid, _NTO_SIDE_CHANNEL, 0);
 
-        /* Inherit this thread's priority and policy: the loop thread has
-         * already been put where the launcher promised it would be. */
-        if (pthread_create(&tid, NULL, tick_thread, (void *)(intptr_t)attach->chid) != EOK)
+        /* A pulse goes to a connection, not to a channel. Passing the chid
+         * here was the reason the loop still had no clock: every pulse went
+         * nowhere and the loop kept waking only when vision spoke. */
+        if (coid < 0) {
+            fprintf(stderr, "supervisor: no self connection: %s\n", strerror(errno));
+        } else if (pthread_create(&tid, NULL, tick_thread, (void *)(intptr_t)coid) != EOK) {
             fprintf(stderr, "supervisor: no tick thread: %s\n", strerror(errno));
+        }
     }
 
     printf("supervisor: built %s %s\n", __DATE__, __TIME__);

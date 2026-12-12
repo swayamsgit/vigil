@@ -8,6 +8,7 @@
 #define VIGIL_H
 
 #include <stdint.h>
+#include <string.h>
 #include <devctl.h>
 
 /* ---- timing budget, milliseconds ---------------------------------- */
@@ -140,10 +141,42 @@ typedef struct {
     int32_t status;
 } vg_register_devctl_t;
 
+/* Registration is input only. The actuator does not gate commands on it, so
+ * there is nothing to send back, and a devctl that asks for a reply on a
+ * driver that has none is one more thing that can be silently wrong. */
+#define DCMD_VG_REGISTER     __DIOT(_DCMD_MISC, 4, vg_register_devctl_t)
+
 #define DCMD_VG_SET_VELOCITY __DIOT(_DCMD_MISC, 1, vg_actuator_cmd_t)
 #define DCMD_VG_GET_STATE    __DIOF(_DCMD_MISC, 2, vg_plant_state_t)
 #define DCMD_VG_STOP         __DIOT(_DCMD_MISC, 3, vg_actuator_cmd_t)
-#define DCMD_VG_REGISTER     __DIOTF(_DCMD_MISC, 4, vg_register_devctl_t)
+
+/* Reading the actuator.
+ *
+ * A from-driver devctl carries the caller's buffer eight bytes further into
+ * the message than the pointer the driver is handed, so a driver that
+ * replies where _DEVCTL_DATA points leaves the caller reading one field
+ * late. That is exactly what happened: the first run read the plant's
+ * velocity where it asked for its position, and read zero stops from a plant
+ * that had stopped the machine. The driver replies eight bytes in and the
+ * caller asks for eight bytes more than it needs, so the state lands
+ * correctly whichever way the offset falls. */
+typedef struct {
+    vg_plant_state_t st;
+    char             pad[8];
+} vg_plant_read_t;
+
+static inline int vg_plant_state(int fd, vg_plant_state_t *out)
+{
+    vg_plant_read_t r;
+
+    if (fd < 0)
+        return -1;
+    memset(&r, 0, sizeof(r));
+    if (devctl(fd, DCMD_VG_GET_STATE, &r, sizeof(r), NULL) == -1)
+        return -1;
+    *out = r.st;
+    return 0;
+}
 
 /* ---- shared telemetry --------------------------------------------- */
 #define VG_EVENT_RING 48

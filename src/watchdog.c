@@ -31,7 +31,7 @@ static uint64_t last_alive_ns;
  * disarmed by anything the supervisor does. */
 static void *check_thread(void *arg)
 {
-    int      chid   = (int)(intptr_t)arg;
+    int      coid   = (int)(intptr_t)arg;
     uint64_t period = (uint64_t)(VG_WATCHDOG_MS / 2) * 1000000ull;
     uint64_t next   = vg_now_ns() + period;
 
@@ -39,7 +39,7 @@ static void *check_thread(void *arg)
         struct timespec ts = { (time_t)(next / 1000000000ull),
                                (long)(next % 1000000000ull) };
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
-        MsgSendPulse(chid, SIGEV_PULSE_PRIO_INHERIT, VG_PULSE_TICK, 0);
+        MsgSendPulse(coid, SIGEV_PULSE_PRIO_INHERIT, VG_PULSE_TICK, 0);
         next += period;
         if (next + period < vg_now_ns())
             next = vg_now_ns() + period;
@@ -93,8 +93,13 @@ int main(int argc, char **argv)
     last_alive_ns = vg_now_ns();
     {
         pthread_t tid;
-        if (pthread_create(&tid, NULL, check_thread, (void *)(intptr_t)attach->chid) != EOK)
+        int coid = ConnectAttach(0, 0, attach->chid, _NTO_SIDE_CHANNEL, 0);
+
+        if (coid < 0) {
+            fprintf(stderr, "watchdog: no self connection: %s\n", strerror(errno));
+        } else if (pthread_create(&tid, NULL, check_thread, (void *)(intptr_t)coid) != EOK) {
             fprintf(stderr, "watchdog: no check thread: %s\n", strerror(errno));
+        }
     }
 
     for (;;) {
@@ -118,7 +123,7 @@ int main(int argc, char **argv)
 
                 devctl(plant_fd, DCMD_VG_STOP, &cmd, sizeof(cmd), NULL);
                 memset(&st, 0, sizeof(st));
-                if (devctl(plant_fd, DCMD_VG_GET_STATE, &st, sizeof(st), NULL) != -1) {
+                if (vg_plant_state(plant_fd, &st) == 0) {
                     trips++;
                     if (trips <= 3) {
                         printf("WATCHDOG  supervisor silent past %d ms, actuator zeroed, latency=%.2f ms, trips=%llu\n",

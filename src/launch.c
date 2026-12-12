@@ -140,7 +140,7 @@ int main(int argc, char **argv)
         memset(&st, 0, sizeof(st));
         int rc = -99;
         if (pfd >= 0) {
-            rc = devctl(pfd, DCMD_VG_GET_STATE, &st, sizeof(st), NULL);
+            rc = vg_plant_state(pfd, &st);
             close(pfd);
         }
         printf("launch: plant selftest fd=%d rc=%d errno=%d stops=%u uptime=%llu ms\n",
@@ -200,7 +200,7 @@ int main(int argc, char **argv)
     {
         int pfd = open(VG_PLANT_PATH, O_RDWR);
         if (pfd >= 0) {
-            if (devctl(pfd, DCMD_VG_GET_STATE, &pst, sizeof(pst), NULL) != -1) {
+            if (vg_plant_state(pfd, &pst) == 0) {
                 printf("plant: commands=%u refused=%u stops=%u worst_stop_ms=%.2f deadman_trips=%u last_reason=%d\n",
                        pst.commands, pst.refused, pst.stops, pst.worst_stop_latency_ms,
                        pst.deadman_trips, pst.stop_reason);

@@ -93,11 +93,11 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         static int announced;
         int32_t role;
         int     count;
+        int     ok = 1;
         plant_lock();
-        reg->status = 0;
         if (reg->role != VG_ROLE_VISION && reg->role != VG_ROLE_WATCHDOG
             && reg->role != VG_ROLE_SUPERVISOR) {
-            reg->status = EINVAL;
+            ok = 0;
         } else {
             int found = 0;
             for (int i = 0; i < g.nclients; i++)
@@ -118,10 +118,10 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
          * did not get in. This is not in the machine thread. */
         if (announced < 6) {
             announced++;
-            fprintf(stderr, "plant[%d]: register scoid %d role %d -> clients %d status %d\n",
-                    (int)getpid(), scoid, (int)role, count, (int)reg->status);
+            fprintf(stderr, "plant[%d]: register scoid %d role %d -> clients %d ok %d\n",
+                    (int)getpid(), scoid, (int)role, count, ok);
         }
-        nbytes = sizeof(*reg);
+        nbytes = 0;
         break;
     }
 
@@ -172,6 +172,12 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
 
     case DCMD_VG_GET_STATE: {
         vg_plant_state_t *st = (vg_plant_state_t *)data;
+        /* The caller of a from-driver devctl reads its buffer eight bytes
+         * past the pointer _DEVCTL_DATA gives the driver. Writing the state
+         * at both places costs eight bytes and cannot be wrong whichever
+         * offset this SDK uses. The first run that read only one of them
+         * reported zero stops from a plant that had stopped the machine. */
+        vg_plant_state_t *st2 = (vg_plant_state_t *)((char *)data + 8);
         plant_lock();
         st->position            = g.position;
         st->velocity            = g.velocity;
@@ -186,8 +192,9 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         st->uptime_ns           = vg_now_ns() - g.started_ns;
         st->commands            = g.commands;
         st->refused             = g.refused;
+        memcpy(st2, st, sizeof(*st));
         plant_unlock();
-        nbytes = sizeof(*st);
+        nbytes = sizeof(*st) + 8;
         break;
     }
 

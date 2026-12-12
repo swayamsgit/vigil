@@ -48,7 +48,7 @@ static void mirror_plant(vg_telemetry_t *t)
     if (fd < 0)
         return;
     memset(&st, 0, sizeof(st));
-    if (devctl(fd, DCMD_VG_GET_STATE, &st, sizeof(st), NULL) != -1) {
+    if (vg_plant_state(fd, &st) == 0) {
         t->seq++;
         t->position         = st.position;
         t->applied_velocity = st.applied_velocity;
