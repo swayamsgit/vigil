@@ -235,6 +235,15 @@ typedef struct {
     uint32_t registrations;
     uint32_t allowed_at_latch;
 
+    /* the actuator, published by the plant itself */
+    uint32_t plant_stops;
+    uint32_t plant_deadman;
+    uint32_t plant_commands;
+    uint32_t plant_refused;
+    double   plant_last_stop_ms;
+    double   plant_worst_stop_ms;
+    int32_t  plant_reason;
+
     /* priority isolation, as the launcher set it up */
     int32_t  iso_active;
     int32_t  iso_safety_prio;

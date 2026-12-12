@@ -23,6 +23,7 @@
 
 #include "vigil.h"
 #include "vg_time.h"
+#include "vg_telemetry.h"
 #include "vg_iso.h"
 
 static double clamp(double v, double lo, double hi)
@@ -42,6 +43,7 @@ int main(int argc, char **argv)
     int    iso;
     double last_report = 0.0;
     double cmd = 0.0;
+    vg_telemetry_t *tel = NULL;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--target") && i + 1 < argc)      target    = atof(argv[++i]);
@@ -77,8 +79,11 @@ int main(int argc, char **argv)
     plant_fd = open(VG_PLANT_PATH, O_RDWR);
     if (plant_fd >= 0) {
         vg_register_devctl_t reg = { VG_ROLE_VISION, 0 };
-        devctl(plant_fd, DCMD_VG_REGISTER, &reg, sizeof(reg), NULL);
+        (void)devctl(plant_fd, DCMD_VG_REGISTER, &reg, sizeof(reg), NULL);
     }
+    /* Where the machine actually is comes from the block the plant writes,
+     * not from a reply whose offset this program got wrong once already. */
+    tel = vg_telemetry_open(0, 100);
 
     printf("vision: registered, session %u, driving to %.2f m, partitions %s\n",
            session, target, iso > 0 ? "ON" : "OFF");
@@ -103,7 +108,8 @@ int main(int argc, char **argv)
         }
 
         memset(&st, 0, sizeof(st));
-        (void)vg_plant_state(plant_fd, &st);
+        if (tel)
+            st.position = tel->position;
 
         cmd = clamp(0.8 * (target - st.position), -0.8, 0.8);
 

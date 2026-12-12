@@ -38,26 +38,6 @@ static char *slurp(const char *path, size_t *len)
     return buf;
 }
 
-/* The interface shows the actuator itself, not a copy of it. This process
- * reads the plant directly, so the safety loop never does I/O for a chart. */
-static void mirror_plant(vg_telemetry_t *t)
-{
-    int fd = open(VG_PLANT_PATH, O_RDWR);
-    vg_plant_state_t st;
-
-    if (fd < 0)
-        return;
-    memset(&st, 0, sizeof(st));
-    if (vg_plant_state(fd, &st) == 0) {
-        t->seq++;
-        t->position         = st.position;
-        t->applied_velocity = st.applied_velocity;
-        t->cmd_velocity     = st.command_velocity;
-        t->seq++;
-    }
-    close(fd);
-}
-
 static void respond(int fd, const char *status, const char *type,
                     const char *body, size_t len)
 {
@@ -114,9 +94,7 @@ int main(int argc, char **argv)
                 *sp2 = 0;
                 if (!strncmp(sp1 + 1, "/telemetry.json", 15)) {
                     char *body = malloc(16384);
-                    int len;
-                    mirror_plant(tel);
-                    len = vg_json(body, 16384, tel);
+                    int len = vg_json(body, 16384, tel);
                     respond(fd, "200 OK", "application/json", body, (size_t)len);
                     free(body);
                 } else {

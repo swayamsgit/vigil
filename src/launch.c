@@ -117,20 +117,26 @@ int main(int argc, char **argv)
         printf("launch: isolation OFF - the hog at %d now outranks the safety loop at %d\n",
                HOG_PRIO, CONTROL_SAFETY_PRIO);
 
+    /* The block is made here, before anything else starts. Every process in
+     * the run, including the plant, has to find the same one: a run that
+     * unlinks this after a child has mapped it leaves that child publishing
+     * into a block nobody reads, which is what happened to the actuator's
+     * counters. */
+    unlink(VG_SHM_NAME);
+    tel = vg_telemetry_open(1, 1);
+    if (tel) {
+        memset(tel, 0, sizeof(*tel));
+        tel->iso_active        = isolation;
+        tel->iso_safety_prio   = safety_prio;
+        tel->iso_adaptive_prio = adaptive_prio;
+    } else {
+        fprintf(stderr, "launch: cannot create the telemetry block: %s\n", strerror(errno));
+    }
+
     k.plant      = start("./plant", plant_argv, safety_env);
     k.supervisor = start("./supervisor", super_argv, safety_env);
     k.watchdog   = start("./watchdog", watch_argv, safety_env);
     k.uiserver   = start("./uiserver", ui_argv, adaptive_env);
-
-    /* A run must start from a clean slate: an older telemetry block or an
-     * older name would make this run read the last one's numbers. */
-    unlink(VG_SHM_NAME);
-    tel = vg_telemetry_open(0, 100);
-    if (tel) {
-        tel->iso_active        = isolation;
-        tel->iso_safety_prio   = safety_prio;
-        tel->iso_adaptive_prio = adaptive_prio;
-    }
 
     /* Does the actuator answer at all? If this line is wrong, nothing
      * downstream matters. */
@@ -196,23 +202,20 @@ int main(int argc, char **argv)
     printf("launch: T+20  verdict follows\n"); fflush(stdout);
     /* The plant is the actuator. Its counters are the ones that matter:
      * whoever noticed the fault, the machine was stopped there. */
+    /* The actuator's counters come from the block the plant writes, so the
+     * verdict and the interface read the same numbers. */
     memset(&pst, 0, sizeof(pst));
-    {
-        int pfd = open(VG_PLANT_PATH, O_RDWR);
-        if (pfd >= 0) {
-            if (vg_plant_state(pfd, &pst) == 0) {
-                printf("plant: commands=%u refused=%u stops=%u worst_stop_ms=%.2f deadman_trips=%u last_reason=%d\n",
-                       pst.commands, pst.refused, pst.stops, pst.worst_stop_latency_ms,
-                       pst.deadman_trips, pst.stop_reason);
-                fflush(stdout);
-            } else {
-                printf("plant: state unreadable\n"); fflush(stdout);
-            }
-            close(pfd);
-        } else {
-            printf("plant: no device\n"); fflush(stdout);
-        }
-    }
+    pst.stops                 = tel->plant_stops;
+    pst.deadman_trips         = tel->plant_deadman;
+    pst.commands              = tel->plant_commands;
+    pst.refused               = tel->plant_refused;
+    pst.last_stop_latency_ms  = tel->plant_last_stop_ms;
+    pst.worst_stop_latency_ms = tel->plant_worst_stop_ms;
+    pst.stop_reason           = tel->plant_reason;
+    printf("plant: commands=%u refused=%u stops=%u worst_stop_ms=%.2f deadman_trips=%u last_reason=%d\n",
+           pst.commands, pst.refused, pst.stops, pst.worst_stop_latency_ms,
+           pst.deadman_trips, pst.stop_reason);
+    fflush(stdout);
 
     printf("\n=== verdict =================================================\n");
     printf("isolation             %s\n", isolation ? "ON (safety at 60, hog at 55)"

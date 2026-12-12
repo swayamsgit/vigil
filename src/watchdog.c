@@ -126,8 +126,8 @@ int main(int argc, char **argv)
                 if (vg_plant_state(plant_fd, &st) == 0) {
                     trips++;
                     if (trips <= 3) {
-                        printf("WATCHDOG  supervisor silent past %d ms, actuator zeroed, latency=%.2f ms, trips=%llu\n",
-                               VG_WATCHDOG_MS, st.last_stop_latency_ms, (unsigned long long)trips);
+                        printf("WATCHDOG  supervisor silent past %d ms, actuator zeroed, trips=%llu\n",
+                               VG_WATCHDOG_MS, (unsigned long long)trips);
                         fflush(stdout);
                     }
                 }

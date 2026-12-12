@@ -144,14 +144,13 @@ static void latch_stop(int reason, const char *text, uint64_t trigger_ns)
     if (plant_fd >= 0 && devctl(plant_fd, DCMD_VG_STOP, &cmd, sizeof(cmd), NULL) == -1)
         fprintf(stderr, "supervisor: stop rejected by plant: %s\n", strerror(errno));
 
-    memset(&st, 0, sizeof(st));
-    if (vg_plant_state(plant_fd, &st) == 0) {
-        stop_last_ms = st.last_stop_latency_ms;
-        if (stop_last_ms > stop_worst_ms)
-            stop_worst_ms = stop_last_ms;
-    } else {
-        stop_last_ms = 0.0;
-    }
+    /* The plant measures the stop itself and publishes it on its next
+     * machine tick. Reading it back through a devctl reply is what gave
+     * this program a zero it believed. */
+    (void)st;
+    stop_last_ms = tel ? tel->plant_last_stop_ms : 0.0;
+    if (stop_last_ms > stop_worst_ms)
+        stop_worst_ms = stop_last_ms;
     /* The actuator is already at zero, so this line cannot delay the stop:
      * it is the one piece of console output a safety event is worth. */
     printf("STOP  reason=%s detected after %.1f ms, actuator zero %.2f ms after the decision\n",
@@ -265,14 +264,11 @@ int main(int argc, char **argv)
     }
 
     /* Telemetry first, so the UI has something to read immediately. */
-    tel = vg_telemetry_open(1, 1);
+    tel = vg_telemetry_open(0, 100);
     if (!tel)
         fprintf(stderr, "supervisor: no telemetry block: %s\n", strerror(errno));
-    else {
-        memset(tel, 0, sizeof(*tel));
+    else
         tel->started_ns = started_ns;
-        tel->iso_active = iso > 0 ? 1 : 0;
-    }
 
     for (int i = 0; i < 50 && plant_fd < 0; i++) {
         plant_fd = open(VG_PLANT_PATH, O_RDWR);

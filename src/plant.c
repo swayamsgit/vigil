@@ -21,6 +21,7 @@
 
 #include "vigil.h"
 #include "vg_time.h"
+#include "vg_telemetry.h"
 
 #define MAX_CLIENTS 8
 #define RAIL_LIMIT  5.0
@@ -29,6 +30,8 @@ typedef struct {
     int32_t  scoid;
     int32_t  role;
 } client_t;
+
+static vg_telemetry_t *tel;
 
 static struct {
     pthread_mutex_t lock;
@@ -237,6 +240,20 @@ static void *plant_thread(void *arg)
             g.deadman_trips++;
             plant_stop_locked(VG_STOP_DEADMAN, g.last_cmd_ns + (uint64_t)VG_PLANT_DEADMAN_MS * 1000000ull);
         }
+        if (tel) {
+            vg_tel_begin(tel);
+            tel->position          = g.position;
+            tel->applied_velocity  = g.applied;
+            tel->cmd_velocity      = g.command;
+            tel->plant_stops       = g.stops;
+            tel->plant_deadman     = g.deadman_trips;
+            tel->plant_commands    = g.commands;
+            tel->plant_refused     = g.refused;
+            tel->plant_last_stop_ms  = g.last_stop_latency_ms;
+            tel->plant_worst_stop_ms = g.worst_stop_latency_ms;
+            tel->plant_reason      = g.stop_reason;
+            vg_tel_end(tel);
+        }
         g.position += g.velocity * 0.005;
         if (g.position > RAIL_LIMIT)  { g.position = RAIL_LIMIT;  g.velocity = 0.0; g.applied = 0.0; g.command = 0.0; }
         if (g.position < -RAIL_LIMIT) { g.position = -RAIL_LIMIT; g.velocity = 0.0; g.applied = 0.0; g.command = 0.0; }
@@ -277,6 +294,11 @@ int main(int argc, char **argv)
         return 1;
     }
     ctp = dispatch_context_alloc(dpp);
+
+    /* The launcher makes the block before it starts anyone, so this is a
+     * plain join. If it is missing the actuator still runs: the deadman does
+     * not depend on being watched. */
+    tel = vg_telemetry_open(0, 100);
 
     if (pthread_create(&tid, NULL, plant_thread, NULL) != EOK) {
         fprintf(stderr, "plant: cannot start the machine thread\n");
