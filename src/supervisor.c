@@ -362,6 +362,12 @@ int main(int argc, char **argv)
             if (lat > (double)VG_LOOP_PERIOD_MS)
                 loop_overruns++;
 
+            if (vision_scoid >= 0 && now - vision_hb_ns > 120000000ull) {
+                printf("supervisor: heartbeat late by %.0f ms, scoid %d\n",
+                       (double)(now - vision_hb_ns) / 1e6, vision_scoid);
+                fflush(stdout);
+            }
+
             /* heartbeat deadline: alive but stuck is as dangerous as dead */
             if (vision_scoid >= 0
                 && now - vision_hb_ns > (uint64_t)(VG_HEARTBEAT_MS * VG_HEARTBEAT_MISS) * 1000000ull
@@ -397,7 +403,7 @@ int main(int argc, char **argv)
                 cpu_last  = c;
             }
 
-            if (loop_ticks % 100 == 0) {
+            if (loop_ticks % 20 == 0) {
                 printf("supervisor: tick %u, lat %.1f ms, vision_scoid %d, hb age %.0f ms, stopped_for %d\n",
                        loop_ticks, lat, vision_scoid,
                        vision_hb_ns ? (double)(now - vision_hb_ns) / 1e6 : -1.0, stopped_for);
