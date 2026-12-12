@@ -131,6 +131,22 @@ int main(int argc, char **argv)
         tel->iso_adaptive_prio = adaptive_prio;
     }
 
+    /* Does the actuator answer at all? If this line is wrong, nothing
+     * downstream matters. */
+    {
+        int pfd = open(VG_PLANT_PATH, O_RDWR);
+        vg_plant_state_t st;
+        memset(&st, 0, sizeof(st));
+        int rc = -99;
+        if (pfd >= 0) {
+            rc = devctl(pfd, DCMD_VG_GET_STATE, &st, sizeof(st), NULL);
+            close(pfd);
+        }
+        printf("launch: plant selftest fd=%d rc=%d errno=%d stops=%u uptime=%llu ms\n",
+               pfd, rc, errno, st.stops, (unsigned long long)(st.uptime_ns / 1000000ull));
+        fflush(stdout);
+    }
+
     sleep(2);
     k.vision = start("./vision", vision_argv, adaptive_env);
 
