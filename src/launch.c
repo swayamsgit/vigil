@@ -201,9 +201,10 @@ int main(int argc, char **argv)
     {
         FILE *f = fopen("/dev/shmem/vigil-verdict.txt", "w");
         if (f) {
-            fprintf(f, "isolation=%s stops=%u misses=%u worst_stop_ms=%.2f ticks=%u result=%s\n",
+            fprintf(f, "isolation=%s stops=%u misses=%u worst_stop_ms=%.2f ticks=%u scoid=%d hb_age_ms=%.0f result=%s\n",
                     isolation ? "on" : "off", tel->stops, tel->deadline_misses,
                     tel->worst_stop_latency_ms, tel->loop_ticks,
+                    tel->dbg_scoid, tel->dbg_hb_age_ms,
                     pass ? "HELD" : "MISSED");
             fclose(f);
         }

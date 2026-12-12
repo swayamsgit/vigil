@@ -195,6 +195,6 @@ jobs:
           {
             echo "### Vigil guest console"
             echo '```'
-            grep -nE "built |supervisor:|launch: |isolation=|RESULT:|VIGIL: " "$LOG" | head -120 || true
+            sed -n "1,160p" "$LOG" || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
