@@ -90,7 +90,10 @@ int main(int argc, char **argv)
            VG_WATCHDOG_MS, iso > 0 ? "ON" : "OFF");
     fflush(stdout);
 
-    last_alive_ns = vg_now_ns();
+    /* Not armed until the supervisor has spoken once. A watchdog that trips
+     * before the thing it watches has started is a watchdog that stops a
+     * machine for being switched on. */
+    last_alive_ns = 0;
     {
         pthread_t tid;
         int coid = ConnectAttach(0, 0, attach->chid, _NTO_SIDE_CHANNEL, 0);
@@ -112,7 +115,8 @@ int main(int argc, char **argv)
         if (pulse.code == VG_PULSE_TICK) {
             uint64_t now = vg_now_ns();
 
-            if (now - last_alive_ns > (uint64_t)VG_WATCHDOG_MS * 1000000ull) {
+            if (last_alive_ns != 0
+                && now - last_alive_ns > (uint64_t)VG_WATCHDOG_MS * 1000000ull) {
                 vg_actuator_cmd_t cmd;
                 vg_plant_state_t  st;
 

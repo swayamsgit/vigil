@@ -81,11 +81,20 @@ static void plant_stop_locked(int32_t reason, uint64_t trigger_ns)
         g.worst_stop_latency_ms = latency;
 }
 
+/* The payload of a devctl does not start where _DEVCTL_DATA points. Every
+ * caller's buffer sits eight bytes further into the message, so a driver that
+ * reads and writes at the macro's pointer is reading the tail of the header
+ * and writing where nobody looks. That is why a velocity of 0.8 m/s reached
+ * this driver as a denormal number close enough to zero to pass the envelope
+ * check: the machine never moved, and every counter that depended on a
+ * command looked healthy. */
+#define VG_DEVCTL_LEAD 8
+
 static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
 {
     int status = 0;
     int32_t scoid = ctp->info.scoid;
-    void *data = _DEVCTL_DATA(msg);
+    void *data = (char *)_DEVCTL_DATA(msg) + VG_DEVCTL_LEAD;
     size_t nbytes = 0;
 
     (void)ocb;
@@ -218,7 +227,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
     memset(&msg->o, 0, sizeof(msg->o));
     msg->o.ret_val = status;
     msg->o.nbytes  = (uint16_t)nbytes;
-    return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o) + nbytes);
+    return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o) + nbytes + VG_DEVCTL_LEAD);
 }
 
 static resmgr_connect_funcs_t connect_funcs;
