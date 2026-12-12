@@ -227,10 +227,17 @@ jobs:
           kill "$RECORDER" 2>/dev/null || true
           [ -f "$RUNNER_TEMP/tunnel.pid" ] && kill "$(cat "$RUNNER_TEMP/tunnel.pid")" 2>/dev/null || true
           kill "$(cat "$RUNNER_TEMP/qemu.pid")" 2>/dev/null || true
+          # This step runs from $HOME/vm, so the repository is only reachable
+          # by its absolute path. Writing a relative ui/capture.json here is
+          # what made the last run lose a complete recording.
           if [ -s "$RUNNER_TEMP/frames.ndjson" ]; then
-            jq -s '{frames: [to_entries[] | {t: (.key * 0.25), data: .value}]}' \
-               "$RUNNER_TEMP/frames.ndjson" > ui/capture.json
-            echo "captured $(wc -l < "$RUNNER_TEMP/frames.ndjson") frames from the guest"
+            if jq -s '{frames: [to_entries[] | {t: (.key * 0.25), data: .value}]}' \
+                 "$RUNNER_TEMP/frames.ndjson" > "$GITHUB_WORKSPACE/ui/capture.json"; then
+              echo "captured $(wc -l < "$RUNNER_TEMP/frames.ndjson") frames from the guest"
+            else
+              echo "the recording could not be written, keeping the raw frames"
+              cp "$RUNNER_TEMP/frames.ndjson" "$GITHUB_WORKSPACE/ui/frames.ndjson" || true
+            fi
           else
             echo "no frames captured: the interface never answered on 8080"
           fi
@@ -249,7 +256,8 @@ jobs:
             ${{ runner.temp }}/serial.log
             ${{ runner.temp }}/control.log
             ${{ runner.temp }}/interface.png
-            ui/capture.json
+            ${{ runner.temp }}/frames.ndjson
+            ${{ github.workspace }}/ui/capture.json
           if-no-files-found: warn
 
       - name: Gate on the deadline
