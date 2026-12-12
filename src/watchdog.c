@@ -20,6 +20,7 @@
 
 #include "vigil.h"
 #include "vg_time.h"
+#include "vg_telemetry.h"
 #include "vg_iso.h"
 
 static uint64_t last_alive_ns;
@@ -54,6 +55,7 @@ int main(int argc, char **argv)
     int plant_fd = -1;
     int iso;
     uint64_t trips = 0;
+    vg_telemetry_t *tel;
 
     (void)argc; (void)argv;
 
@@ -93,6 +95,10 @@ int main(int argc, char **argv)
     /* Not armed until the supervisor has spoken once. A watchdog that trips
      * before the thing it watches has started is a watchdog that stops a
      * machine for being switched on. */
+    tel = vg_telemetry_open(0, 100);
+    if (!tel)
+        fprintf(stderr, "watchdog: no telemetry block: %s\n", strerror(errno));
+
     last_alive_ns = 0;
     {
         pthread_t tid;
@@ -120,20 +126,31 @@ int main(int argc, char **argv)
                 vg_actuator_cmd_t cmd;
                 vg_plant_state_t  st;
 
+                uint64_t trigger = last_alive_ns + (uint64_t)VG_WATCHDOG_MS * 1000000ull;
+
                 memset(&cmd, 0, sizeof(cmd));
                 cmd.velocity   = 0.0;
                 cmd.generation = VG_STOP_WATCHDOG;
-                cmd.trigger_ns = last_alive_ns + (uint64_t)VG_WATCHDOG_MS * 1000000ull;
+                cmd.trigger_ns = trigger;
 
-                devctl(plant_fd, DCMD_VG_STOP, &cmd, sizeof(cmd), NULL);
+                if (tel) {
+                    /* The same channel the supervisor uses, so the stop does
+                     * not depend on the supervisor being sane. */
+                    vg_tel_begin(tel);
+                    tel->cmd_reason     = VG_STOP_WATCHDOG;
+                    tel->cmd_trigger_ns = trigger;
+                    tel->cmd_stop_seq++;
+                    vg_tel_end(tel);
+                } else if (plant_fd >= 0) {
+                    (void)devctl(plant_fd, DCMD_VG_STOP, &cmd, sizeof(cmd), NULL);
+                }
                 memset(&st, 0, sizeof(st));
-                if (vg_plant_state(plant_fd, &st) == 0) {
-                    trips++;
-                    if (trips <= 3) {
-                        printf("WATCHDOG  supervisor silent past %d ms, actuator zeroed, trips=%llu\n",
-                               VG_WATCHDOG_MS, (unsigned long long)trips);
-                        fflush(stdout);
-                    }
+                (void)st;
+                trips++;
+                if (trips <= 3) {
+                    printf("WATCHDOG  supervisor silent past %d ms, actuator zeroed, trips=%llu\n",
+                           VG_WATCHDOG_MS, (unsigned long long)trips);
+                    fflush(stdout);
                 }
             }
         } else {

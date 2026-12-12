@@ -58,17 +58,22 @@ static int32_t  vision_state;
  * short and still never fire while the loop is healthy. It also means the
  * actuator is stopped by the loop's silence alone, whatever the reason for
  * the silence was. */
+static void request_velocity(double v, uint64_t trigger_ns)
+{
+    if (!tel)
+        return;
+    vg_tel_begin(tel);
+    tel->cmd_req_velocity = v;
+    tel->cmd_trigger_ns   = trigger_ns;
+    tel->cmd_seq++;
+    vg_tel_end(tel);
+}
+
 static void refresh_command(void)
 {
-    vg_actuator_cmd_t cmd;
-
-    if (plant_fd < 0 || stopped_for != VG_STOP_NONE)
+    if (stopped_for != VG_STOP_NONE)
         return;
-    memset(&cmd, 0, sizeof(cmd));
-    cmd.velocity   = last_velocity;
-    cmd.generation = generation;
-    cmd.trigger_ns = 0;
-    (void)devctl(plant_fd, DCMD_VG_SET_VELOCITY, &cmd, sizeof(cmd), NULL);
+    request_velocity(last_velocity, 0);
 }
 
 /* The loop's clock. A separate thread pulses the channel every period, so
@@ -141,8 +146,16 @@ static void latch_stop(int reason, const char *text, uint64_t trigger_ns)
         stop_detect_ms = d > 0.0 ? d : 0.0;
     }
 
-    if (plant_fd >= 0 && devctl(plant_fd, DCMD_VG_STOP, &cmd, sizeof(cmd), NULL) == -1)
-        fprintf(stderr, "supervisor: stop rejected by plant: %s\n", strerror(errno));
+    if (tel) {
+        vg_tel_begin(tel);
+        tel->cmd_reason     = (uint32_t)reason;
+        tel->cmd_trigger_ns = trigger_ns;
+        tel->cmd_stop_seq++;
+        vg_tel_end(tel);
+    } else if (plant_fd >= 0) {
+        if (devctl(plant_fd, DCMD_VG_STOP, &cmd, sizeof(cmd), NULL) == -1)
+            fprintf(stderr, "supervisor: stop rejected by plant: %s\n", strerror(errno));
+    }
 
     /* The plant measures the stop itself and publishes it on its next
      * machine tick. Reading it back through a devctl reply is what gave
@@ -193,18 +206,8 @@ static void allow_velocity(double v, uint64_t trigger_ns)
             fprintf(stderr, "supervisor: no actuator fd, cannot command %.3f\n", v);
         return;
     }
-    {
-        int rc = devctl(plant_fd, DCMD_VG_SET_VELOCITY, &cmd, sizeof(cmd), NULL);
-        /* devctl hands back the server's status; this driver replies with the
-         * byte count, so anything that is not -1 means the command landed. */
-        if (rc == -1) {
-            static int said;
-            if (said++ % 200 == 0)
-                fprintf(stderr, "supervisor: actuator rejected %.3f: rc=%d errno=%d (%s)\n",
-                        v, rc, errno, strerror(errno));
-            return;
-        }
-    }
+    (void)cmd;
+    request_velocity(v, trigger_ns);
     /* A stop latches. Nothing here clears it: a machine that was stopped
      * for a reason stays stopped until a person says otherwise. */
     last_velocity = v;

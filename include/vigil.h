@@ -235,6 +235,15 @@ typedef struct {
     uint32_t registrations;
     uint32_t allowed_at_latch;
 
+    /* the command channel: the loop writes here, the plant applies it.
+     * Two counters and a velocity, in the one place both processes already
+     * agree on. The devctl path is kept for the device's own selftest. */
+    uint32_t cmd_seq;          /* bumped for every new velocity request  */
+    uint32_t cmd_stop_seq;     /* bumped for every stop                  */
+    uint32_t cmd_reason;
+    double   cmd_req_velocity;
+    uint64_t cmd_trigger_ns;
+
     /* the actuator, published by the plant itself */
     uint32_t plant_stops;
     uint32_t plant_deadman;

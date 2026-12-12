@@ -241,10 +241,41 @@ static void *plant_thread(void *arg)
     uint64_t next = vg_now_ns();
     (void)arg;
 
+    uint32_t last_seq = 0, last_stop_seq = 0;
+
     for (;;) {
         uint64_t now;
         plant_lock();
         now = vg_now_ns();
+
+        /* The loop's commands arrive here, in the block both processes map.
+         * A devctl payload cost this program three runs of wrong numbers;
+         * a counter and a double in shared memory have been right since the
+         * first run they existed. */
+        if (tel) {
+            uint32_t seq      = tel->cmd_seq;
+            uint32_t stop_seq = tel->cmd_stop_seq;
+
+            if (seq != last_seq) {
+                double v = tel->cmd_req_velocity;
+                last_seq = seq;
+                if (v > VG_MAX_VELOCITY || v < -VG_MAX_VELOCITY) {
+                    g.refused++;
+                } else {
+                    g.commands++;
+                    g.command    = v;
+                    g.applied    = v;
+                    g.velocity   = v;
+                    g.last_cmd_ns = now;
+                    if (g.stop_reason != VG_STOP_NONE)
+                        g.stop_reason = VG_STOP_NONE;
+                }
+            }
+            if (stop_seq != last_stop_seq) {
+                last_stop_seq = stop_seq;
+                plant_stop_locked((int32_t)tel->cmd_reason, tel->cmd_trigger_ns);
+            }
+        }
         if (g.applied != 0.0 && now - g.last_cmd_ns > (uint64_t)VG_PLANT_DEADMAN_MS * 1000000ull) {
             g.deadman_trips++;
             plant_stop_locked(VG_STOP_DEADMAN, g.last_cmd_ns + (uint64_t)VG_PLANT_DEADMAN_MS * 1000000ull);
