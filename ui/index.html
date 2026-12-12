@@ -19,7 +19,7 @@
 <body><canvas id="c"></canvas>
 <div class="ro" id="t"><b>VIGIL</b><span id="sub">servo cycle 10 ms · stop deadline 20 ms</span></div>
 <div class="ro" id="v"><b id="vb">TRACKING</b><span id="vs">every servo cycle inside the deadline</span></div>
-<div class="ro" id="s"><div>stop <em id="lat">–</em> · worst <em id="wl">–</em> · cycles <em id="bt">–</em></div></div>
+<div class="ro" id="s"><div>stop <em id="lat">–</em> · worst <em id="wl">–</em> · cycles <em id="bt">–</em> · arm at <em id="at">–</em></div></div>
 <script>
 var P = new URLSearchParams(location.search);
 var VARIANT = P.get('variant') || 'r1';
@@ -28,7 +28,7 @@ var AT = P.get('at');
 var CFG;
 if (VARIANT === 'r2')      CFG = { link:5.0, glow:0.55, env:1.00, shells:13, w:2.6, storm:0.26 };
 else if (VARIANT === 'r3') CFG = { link:3.4, glow:0.30, env:0.34, shells:22, w:2.0, storm:0.34 };
-else                       CFG = { link:7.0, glow:0.85, env:0.70, shells:18, w:2.6, storm:0.42 };
+else                       CFG = { link:7.0, glow:0.85, env:0.70, shells:18, w:2.6, storm:0.95 };
 
 var cv = document.getElementById('c'), ctx = cv.getContext('2d');
 var W=0,H=0,DPR=1,M=0;
@@ -60,25 +60,12 @@ function apply(j){
  * no corner at a sample. The stop is taken from the sample itself, not from
  * the interpolated curve, so the last motion is smooth and the death exact.
  */
-var SPL = null, STOP_T = null, STOP_V = 0;
+var SPL = null, SEGS = [], SEG = null, STOP_V = 0;
 function buildSpline(frames){
   var xs = [], ys = [], d = [], m = [], n = frames.length, i;
   for (i=0;i<n;i++){
     xs.push(frames[i].t);
     ys.push(((frames[i].data.machine||{}).position)||0);
-    if (frames[i].data.decisions && frames[i].data.decisions.stops > 0 && STOP_T === null){
-      STOP_T = frames[i].t;
-      /* how fast the machine was travelling when the decision landed. The
-         driver's own applied velocity in the last sample before the stop is
-         the honest number: the stop interrupts that velocity, so the gap
-         between two samples understates it. */
-      if (i > 0){
-        var mv = (frames[i-1].data.machine||{});
-        STOP_V = Math.abs(mv.applied_velocity || 0);
-        if (!STOP_V && frames[i].t > frames[i-1].t)
-          STOP_V = Math.abs(ys[i]-ys[i-1])/(frames[i].t-frames[i-1].t);
-      }
-    }
   }
   for (i=0;i<n-1;i++){ var h = xs[i+1]-xs[i]; d.push(h>0 ? (ys[i+1]-ys[i])/h : 0); }
   for (i=0;i<n;i++){
@@ -92,12 +79,35 @@ function buildSpline(frames){
     if (q > 9){ var tau = 3/Math.sqrt(q); m[i] = tau*a*d[i]; m[i+1] = tau*b*d[i]; }
   }
   SPL = { xs: xs, ys: ys, m: m, n: n };
+
+  /* The recording holds four runs and each one starts a fresh machine, so a
+     stop is an episode with a beginning and an end rather than a moment. The
+     pose inside an episode is the sample the stop landed on, and the speed is
+     the velocity the driver was holding when the decision arrived. */
+  SEGS = [];
+  var cur = null;
+  for (i=0;i<n;i++){
+    var st = ((frames[i].data.decisions||{}).stops)||0;
+    if (st > 0 && !cur){
+      var mv = (i>0 ? ((frames[i-1].data.machine)||{}) : {});
+      var v = Math.abs(mv.applied_velocity||0);
+      if (!v && i>0 && xs[i] > xs[i-1]) v = Math.abs(ys[i]-ys[i-1])/(xs[i]-xs[i-1]);
+      cur = { s: xs[i], e: xs[n-1], pos: ys[i], v: v };
+      SEGS.push(cur);
+    } else if (st === 0 && cur){ cur.e = xs[i]; cur = null; }
+  }
 }
-function posAt(tq){
+function segAt(tq){
+  for (var i=0;i<SEGS.length;i++) if (tq >= SEGS[i].s && tq < SEGS[i].e) return SEGS[i];
+  return null;
+}
+/* one sweep of the rail, from the far stop to the near one */
+function angOf(p){ var u = Math.max(0, Math.min(1, (p+2.4)/4.8)); return -1.60 + u*1.45; }
+function posAt(tq, seg){
   if (!SPL || SPL.n < 2) return 0;
+  if (seg && tq > seg.s) tq = seg.s;
   var xs = SPL.xs, ys = SPL.ys, m = SPL.m, n = SPL.n;
   if (tq <= xs[0]) return ys[0];
-  if (STOP_T !== null && tq > STOP_T) tq = STOP_T;
   if (tq >= xs[n-1]) return ys[n-1];
   var i = 0; while (i+1 < n && xs[i+1] <= tq) i++;
   var h = xs[i+1]-xs[i]; if (h <= 0) return ys[i];
@@ -114,14 +124,15 @@ function poll(){
     var el = (AT!==null) ? parseFloat(AT) : (performance.now()-F0)/1000;
     var i=0; while (i+1<FR.length && FR[i+1].t<=el) i++;
     apply(FR[i].data);
-    T.pos  = posAt(el);          /* smooth, and frozen exactly at the stop */
+    SEG = segAt(el);
+    T.pos  = posAt(el, SEG);     /* smooth, and frozen exactly at the stop */
     T.recT = el;
     return;
   }
   fetch('/telemetry.json',{cache:'no-store'}).then(function(r){return r.json();}).then(apply).catch(function(){});
 }
 var ST=[];
-for (var i=0;i<240;i++) ST.push({ x:Math.random(), y:Math.random(), w:0.4+Math.random()*1.4, ph:Math.random()*6.28 });
+for (var i=0;i<420;i++) ST.push({ x:Math.random(), y:Math.random(), w:0.4+Math.random()*1.4, ph:Math.random()*6.28 });
 var clock=0, lastTick=-1, rate=100, t0=0, lastNow=0, trail=[];
 
 function frame(now){
@@ -136,19 +147,19 @@ function frame(now){
   }
   var use = CAP ? 100 : rate;
   var frozen = T.stops ? 1 : 0;
-  var since = -1;
-  if (CAP && STOP_T !== null && T.recT !== undefined && T.recT >= STOP_T) since = T.recT - STOP_T;
-  var hit = since >= 0 ? Math.max(0, 1 - since/0.14) : 0;
+  var since = (CAP && SEG && T.recT !== undefined) ? Math.max(0, T.recT - SEG.s) : -1;
+  STOP_V = SEG ? SEG.v : 0;
+  var hit = since >= 0 ? Math.max(0, 1 - since/0.09) : 0;
   var settle = since >= 0 ? Math.max(0, 1 - since/1.6) : 0;
   if (CAP){
     /* in a recording the phase is the recording's own clock, so any single
        frame is the frame the guest was in and a clip is the run itself */
-    if (T.recT !== undefined) clock = T.recT * 0.45;
+    if (T.recT !== undefined) clock = (SEG ? SEG.s : T.recT) * 0.45;
   } else if (!frozen) {
     clock += dt * (use/100) * 0.45;
   }
   var load = Math.min(1, T.hog/100);
-  var cx = W*0.42, cy = H*0.60, R = M*0.60;
+  var cx = W*0.40, cy = H*0.66, R = M*0.48;
 
   ctx.globalCompositeOperation='source-over';
   ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
@@ -160,30 +171,29 @@ function frame(now){
     p.x += Math.sin(tt*0.5*p.w+p.ph)*0.0006*(0.4+load*2.2);
     p.y += Math.cos(tt*0.4*p.w+p.ph)*0.0006*(0.4+load*2.2);
     if (p.x<0)p.x+=1; if (p.x>1)p.x-=1; if (p.y<0)p.y+=1; if (p.y>1)p.y-=1;
-    var al = CFG.storm*(0.22+0.78*load)*(0.20+0.80*p.w/1.8);
+    var al = CFG.storm*(0.14+0.86*load)*(0.26+0.74*p.w/1.8);
     ctx.fillStyle='rgba(132,168,198,'+al.toFixed(3)+')';
-    ctx.fillRect(p.x*W, p.y*H, 1.8+p.w*1.6, 1.8+p.w*1.6);
+    ctx.fillRect(p.x*W, p.y*H, 2.0+p.w*2.0, 2.0+p.w*2.0);
   }
 
   var reach = frozen ? (0.34 + 0.16*settle) : 1.0;
   var envR = R*1.02*reach;
-  ctx.beginPath(); ctx.ellipse(cx, cy, envR, envR*0.92, 0, 0, 6.2832);
+  ctx.beginPath(); ctx.ellipse(cx, cy, envR, envR*0.62, 0, 0, 6.2832);
   ctx.lineWidth = frozen ? 3.2 : 1.4;
   ctx.strokeStyle = frozen ? 'rgba(170,205,230,0.55)' : 'rgba(120,178,214,'+(0.30*CFG.env+0.12).toFixed(3)+')';
   ctx.stroke();
   if (!frozen){
-    ctx.beginPath(); ctx.ellipse(cx, cy, envR*0.985, envR*0.905, 0, 0, 6.2832);
+    ctx.beginPath(); ctx.ellipse(cx, cy, envR*0.985, envR*0.610, 0, 0, 6.2832);
     ctx.lineWidth = 6.0; ctx.strokeStyle = 'rgba(90,150,190,'+(0.10*CFG.env).toFixed(3)+')'; ctx.stroke();
   }
 
   /* the beat comes off the wrist, so the rings belong to the arm */
-  var uu0 = Math.max(0, Math.min(1, Math.abs(T.pos)/2.0));
-  var ang0 = -1.95 + uu0*1.55;
-  var wx = cx + Math.cos(ang0)*R*0.92, wy = cy + Math.sin(ang0)*R*0.92;
+  var ang0 = angOf(T.pos);
+  var wx = cx + Math.cos(ang0)*R*0.88, wy = cy + Math.sin(ang0)*R*0.88;
   var n = CFG.shells;
   for (var k=0;k<n;k++){
     var u = (clock + k/n) % 1;
-    var rad = R*(0.10 + u*0.42)*(1 - 0.72*hit);
+    var rad = R*(0.09 + u*0.34)*(1 - 0.72*hit);
     var a = Math.pow(1-u, 1.2);
     var young = Math.max(0, 1-u*6.0);
     ctx.beginPath(); ctx.arc(wx, wy, rad, 0, 6.2832);
@@ -195,12 +205,8 @@ function frame(now){
     ctx.strokeStyle = 'rgba(255,255,255,'+Math.min(1,a+young*0.6).toFixed(3)+')'; ctx.stroke();
   }
 
-  var uu = Math.max(0, Math.min(1, Math.abs(T.pos)/2.0));
-  ctx.beginPath(); ctx.arc(cx, cy, R*1.02, -1.95, -1.95+1.55, false);
-  ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(96,132,160,0.45)'; ctx.stroke();
-
   var L1 = R*0.58, L2 = R*0.50;
-  var ang = -1.95 + uu*1.55;
+  var ang = angOf(T.pos);
   var tx = cx + Math.cos(ang)*R*1.02, ty = cy + Math.sin(ang)*R*1.02;
   var dx = tx-cx, dy = ty-cy, d = Math.hypot(dx,dy), dmax = L1+L2-1;
   if (d > dmax){ dx*=dmax/d; dy*=dmax/d; d=dmax; tx=cx+dx; ty=cy+dy; }
@@ -217,7 +223,7 @@ function frame(now){
     for (var q0=0; q0<FR.length; q0+=step){
       if (FR[q0].t > lim) break;
       var pp = (FR[q0].data.machine||{}).position||0;
-      var aa = -1.95 + Math.max(0,Math.min(1,Math.abs(pp)/2.0))*1.55;
+      var aa = angOf(pp);
       trail.push({ x: cx + Math.cos(aa)*R*1.02, y: cy + Math.sin(aa)*R*1.02 });
     }
   } else if (!frozen){
@@ -263,8 +269,15 @@ function frame(now){
 
   ctx.globalCompositeOperation='source-over';
   if (hit > 0){
-    ctx.fillStyle = 'rgba(255,255,255,'+(0.55*hit*hit).toFixed(3)+')';
-    ctx.fillRect(0,0,W,H);
+    /* the impact is light coming off the joint, not a white wash over the
+       whole frame: a hot core at the wrist and a falloff from it */
+    var fg = ctx.createRadialGradient(tx, ty, 0, tx, ty, R*1.05);
+    fg.addColorStop(0,    'rgba(255,255,255,'+(0.50*hit).toFixed(3)+')');
+    fg.addColorStop(0.18, 'rgba(198,228,255,'+(0.16*hit).toFixed(3)+')');
+    fg.addColorStop(0.55, 'rgba(120,175,215,'+(0.05*hit).toFixed(3)+')');
+    fg.addColorStop(1,    'rgba(0,0,0,0)');
+    ctx.globalCompositeOperation='lighter';
+    ctx.fillStyle = fg; ctx.fillRect(0,0,W,H);
   }
   var vg = ctx.createRadialGradient(cx, cy, R*0.5, cx, cy, R*2.0);
   vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,0.92)');
@@ -275,9 +288,10 @@ function frame(now){
   document.getElementById('bt').textContent  = T.ticks ? String(T.ticks) : '–';
   document.getElementById('vb').textContent  = frozen ? 'FROZEN' : 'TRACKING';
   document.getElementById('vs').textContent  = frozen
-      ? 'arm frozen mid-stroke at '+T.pos.toFixed(2)+' m, '+STOP_V.toFixed(2)+' m/s · '+
+      ? 'at '+STOP_V.toFixed(2)+' m/s · '+
         (T.lat>0 ? T.lat.toFixed(2)+' ms after the decision' : 'deadline '+T.deadline+' ms')
       : (T.misses ? T.misses+' deadline misses' : 'every servo cycle inside the deadline');
+  document.getElementById('at').textContent  = T.pos.toFixed(2)+' m';
   document.getElementById('sub').textContent =
       'servo cycle 10 ms · deadline '+T.deadline+' ms · '+(T.iso?'priority isolated':'no isolation');
 
