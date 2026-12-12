@@ -69,6 +69,8 @@ static void publish(int32_t last_rule)
     tel->vision_state = (uint32_t)vision_state;
     tel->last_stop_latency_ms  = stop_last_ms;
     tel->worst_stop_latency_ms = stop_worst_ms;
+    tel->dbg_scoid    = vision_scoid;
+    tel->dbg_hb_age_ms = vision_hb_ns ? (double)(vg_now_ns() - vision_hb_ns) / 1e6 : -1.0;
     vg_tel_end(tel);
 }
 

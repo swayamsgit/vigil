@@ -177,6 +177,8 @@ int main(int argc, char **argv)
     printf("last stop latency     %.2f ms\n", tel->last_stop_latency_ms);
     printf("worst stop latency    %.2f ms\n", tel->worst_stop_latency_ms);
     printf("deadline misses       %u\n", tel->deadline_misses);
+    printf("last vision scoid     %d, heartbeat age %.0f ms\n",
+           tel->dbg_scoid, tel->dbg_hb_age_ms);
     printf("=============================================================\n");
 
     int pass = (tel->stops >= 2 && tel->deadline_misses == 0

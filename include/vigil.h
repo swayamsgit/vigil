@@ -190,6 +190,8 @@ typedef struct {
     int32_t  iso_active;
     int32_t  iso_safety_prio;
     int32_t  iso_adaptive_prio;
+    int32_t  dbg_scoid;        /* last vision connection the loop knew  */
+    double   dbg_hb_age_ms;    /* how old its last heartbeat was        */
 
     uint32_t event_head;
     vg_event_t events[VG_EVENT_RING];
