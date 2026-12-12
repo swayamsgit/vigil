@@ -14,7 +14,7 @@ kill)
     kill -9 "$pid"
     ;;
 stall)
-    ./vision --stall 0 --target 2.0 &
+    ./vision --stall 0 --sweep 1.9 9 &
     ;;
 starve)
     n="${2:-4}"

@@ -36,6 +36,8 @@ int main(int argc, char **argv)
     int    coid;
     int    plant_fd;
     double target = 2.0;
+    double sweep_amp = 0.0;      /* metres; 0 keeps the old move-and-hold */
+    double sweep_period = 9.0;
     double rogue_at = -1.0;
     double stall_at = -1.0;
     uint32_t session = 0;
@@ -47,6 +49,7 @@ int main(int argc, char **argv)
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--target") && i + 1 < argc)      target    = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--sweep") && i + 2 < argc)  { sweep_amp = atof(argv[++i]); sweep_period = atof(argv[++i]); }
         else if (!strcmp(argv[i], "--rogue") && i + 1 < argc)  rogue_at  = atof(argv[++i]);
         else if (!strcmp(argv[i], "--stall") && i + 1 < argc)  stall_at  = atof(argv[++i]);
     }
@@ -85,8 +88,12 @@ int main(int argc, char **argv)
      * not from a reply whose offset this program got wrong once already. */
     tel = vg_telemetry_open(0, 100);
 
-    printf("vision: registered, session %u, driving to %.2f m, partitions %s\n",
-           session, target, iso > 0 ? "ON" : "OFF");
+    printf("vision: registered, session %u, %s, partitions %s\n",
+           session,
+           sweep_amp > 0.0 ? "sweeping the rail" : "driving to a point",
+           iso > 0 ? "ON" : "OFF");
+    if (sweep_amp > 0.0)
+        printf("vision: traverse +/-%.2f m every %.1f s\n", sweep_amp, sweep_period);
     if (rogue_at > 0) printf("vision: rogue command at t+%.1f s\n", rogue_at);
     if (stall_at > 0) printf("vision: will go quiet at t+%.1f s\n", stall_at);
     fflush(stdout);
@@ -95,6 +102,7 @@ int main(int argc, char **argv)
 
     for (;;) {
         double   t = (double)(vg_now_ns() - t0) / 1e9;
+        double   setpoint;
         vg_plant_state_t st;
         vg_proposal_t    prop;
         vg_proposal_reply_t rep;
@@ -111,7 +119,14 @@ int main(int argc, char **argv)
         if (tel)
             st.position = tel->position;
 
-        cmd = clamp(0.8 * (target - st.position), -0.8, 0.8);
+        /* A machine at work does not park. The setpoint travels, so the
+         * joints are always in motion and a stop always lands mid-stroke -
+         * which is the only way the stop means anything. */
+        setpoint = target;
+        if (sweep_amp > 0.0)
+            setpoint = sweep_amp * sin(2.0 * 3.14159265358979323846 * t / sweep_period);
+
+        cmd = clamp(0.8 * (setpoint - st.position), -0.8, 0.8);
 
         if (rogue_at > 0 && t >= rogue_at) {
             cmd = 3.0;                      /* outside the 1.0 m/s envelope */
@@ -137,8 +152,8 @@ int main(int argc, char **argv)
         MsgSend(coid, &hb, sizeof(hb), &hb, sizeof(hb));
 
         if (t - last_report >= 1.0) {
-            printf("vision: t=%5.1fs position=%6.3f m asking=%5.3f m/s %s\n",
-                   t, st.position, cmd, rep.accepted ? "accepted" : "REFUSED");
+            printf("vision: t=%5.1fs set=%6.3f m position=%6.3f m asking=%5.3f m/s %s\n",
+                   t, setpoint, st.position, cmd, rep.accepted ? "accepted" : "REFUSED");
             fflush(stdout);
             last_report = t;
         }

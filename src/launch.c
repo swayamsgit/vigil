@@ -70,8 +70,8 @@ int main(int argc, char **argv)
     char   *plant_argv[]     = { "plant", NULL };
     char   *super_argv[]     = { "supervisor", NULL };
     char   *watch_argv[]     = { "watchdog", NULL };
-    char   *vision_argv[]    = { "vision", "--target", "2.0", NULL };
-    char   *stall_argv[]     = { "vision", "--target", "2.0", "--stall", "6", NULL };
+    char   *vision_argv[]    = { "vision", "--sweep", "1.9", "9", NULL };
+    char   *stall_argv[]     = { "vision", "--sweep", "1.9", "9", "--stall", "6", NULL };
     char   threads_arg[8]    = "4";
     char   *load_argv[]      = { "loadgen", "--threads", threads_arg, NULL };
     char   *ui_argv[]        = { "uiserver", "ui/index.html", NULL };
