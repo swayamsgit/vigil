@@ -12,6 +12,7 @@
 #include <string.h>
 #include <errno.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <sched.h>
@@ -176,6 +177,22 @@ int main(int argc, char **argv)
     }
 
     printf("launch: T+20  verdict follows\n"); fflush(stdout);
+    /* The plant is the actuator. Its counters are the ones that matter:
+     * whoever noticed the fault, the machine was stopped there. */
+    {
+        int pfd = open(VG_PLANT_PATH, O_RDWR);
+        vg_plant_state_t st;
+        memset(&st, 0, sizeof(st));
+        if (pfd >= 0) {
+            if (devctl(pfd, DCMD_VG_GET_STATE, &st, sizeof(st), NULL) != -1) {
+                printf("plant: stops=%u worst_stop_ms=%.2f deadman_trips=%u last_reason=%d\n",
+                       st.stops, st.worst_stop_latency_ms, st.deadman_trips, st.stop_reason);
+                fflush(stdout);
+            }
+            close(pfd);
+        }
+    }
+
     printf("\n=== verdict =================================================\n");
     printf("isolation             %s\n", isolation ? "ON (safety at 60, hog at 55)"
                                                       : "OFF (control run: safety at 30, hog at 55)");
