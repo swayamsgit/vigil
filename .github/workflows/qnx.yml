@@ -173,15 +173,17 @@ jobs:
         run: |
           LOG="$RUNNER_TEMP/serial.log"
           test -s "$LOG" || { echo "no guest console was captured"; exit 1; }
-          echo "---- digest ----"
-          grep -nE "built |supervisor: tick|STOP latched|launch: T\+|isolation=|RESULT:|VIGIL: " "$LOG" | head -80 || true
-          echo "---- full guest console ----"
-          cat "$LOG"
-          grep -E "RESULT:|isolation=|worst stop latency|deadline misses|stops |VIGIL: .*exit=" "$LOG" || true
           if grep -qE "RESULT: HELD|result=HELD" "$LOG"; then
-            echo "the safety loop held its deadline inside the guest"
+            verdict="the safety loop held its deadline inside the guest"
+            rc=0
           else
-            echo "the isolated run did not hold its deadline"
-            exit 1
+            verdict="the isolated run did not hold its deadline"
+            rc=1
           fi
-          echo "the safety loop held its deadline inside the guest"
+          # Printed last on purpose: the log viewer only shows the tail, and
+          # these are the lines that explain the result.
+          echo "---- digest (last lines first) ----"
+          grep -nE "built |supervisor: tick|STOP latched|launch: T\+|isolation=|RESULT:|VIGIL: " "$LOG" | tail -60 || true
+          echo "---- verdict ----"
+          echo "$verdict"
+          exit $rc
