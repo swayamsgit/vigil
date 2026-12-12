@@ -123,9 +123,21 @@ static void allow_velocity(double v, uint64_t trigger_ns)
     cmd.generation = ++generation;
     cmd.trigger_ns = trigger_ns;
 
-    if (plant_fd < 0 || devctl(plant_fd, DCMD_VG_SET_VELOCITY, &cmd, sizeof(cmd), NULL) != EOK) {
-        fprintf(stderr, "supervisor: actuator rejected %.3f: %s\n", v, strerror(errno));
+    if (plant_fd < 0) {
+        static int said;
+        if (said++ % 200 == 0)
+            fprintf(stderr, "supervisor: no actuator fd, cannot command %.3f\n", v);
         return;
+    }
+    {
+        int rc = devctl(plant_fd, DCMD_VG_SET_VELOCITY, &cmd, sizeof(cmd), NULL);
+        if (rc != EOK) {
+            static int said;
+            if (said++ % 200 == 0)
+                fprintf(stderr, "supervisor: actuator rejected %.3f: rc=%d errno=%d (%s)\n",
+                        v, rc, errno, strerror(errno));
+            return;
+        }
     }
     stopped_for = VG_STOP_NONE;
     allowed++;
