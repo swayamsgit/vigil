@@ -187,3 +187,14 @@ jobs:
           echo "---- verdict ----"
           echo "$verdict"
           exit $rc
+
+      - name: Put the guest console in the run summary
+        if: always()
+        run: |
+          LOG="$RUNNER_TEMP/serial.log"
+          {
+            echo "### Vigil guest console"
+            echo '```'
+            grep -nE "built |supervisor:|launch: |isolation=|RESULT:|VIGIL: " "$LOG" | head -120 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
