@@ -237,6 +237,7 @@ int main(int argc, char **argv)
             usleep(100000);
     }
 
+    printf("supervisor: built %s %s\n", __DATE__, __TIME__);
     printf("supervisor: safety loop up, %d ms period, stop deadline %d ms, heartbeat %d ms x %d, partitions %s\n",
            VG_LOOP_PERIOD_MS, VG_STOP_DEADLINE_MS, VG_HEARTBEAT_MS, VG_HEARTBEAT_MISS,
            iso > 0 ? "ON" : "OFF");

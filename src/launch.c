@@ -75,6 +75,7 @@ int main(int argc, char **argv)
     vg_telemetry_t *tel;
     struct sched_param sp;
 
+    printf("launch: built %s %s\n", __DATE__, __TIME__); fflush(stdout);
     memset(&k, 0, sizeof(k));
 
     for (int i = 1; i < argc; i++) {

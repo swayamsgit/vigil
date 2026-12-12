@@ -115,6 +115,7 @@ jobs:
       - name: Build a bootable image
         run: |
           . "$HOME/qnx800/qnxsdp-env.sh"
+          rm -rf "$HOME/vm"          # never trust a cached image
           mkdir -p "$HOME/vm" && cd "$HOME/vm"
           mkqnximage --type=qemu --ssh-ident="$HOME/.ssh/id_rsa" --build
           # Put the binaries in the system partition and run the timeline at
