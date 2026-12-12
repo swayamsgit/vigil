@@ -26,10 +26,22 @@ addEventListener('resize',resize);
 
 let T={ticks:4120,uptime:41.2,hog:94,vision:2,stops:2,lat:4.62,wl:6.11,misses:0,deadline:20};
 let sm={hog:0,core:0};
-async function poll(){try{const j=await(await fetch('/telemetry.json',{cache:'no-store'})).json();
+const PARAMS=new URLSearchParams(location.search);
+const CAP=PARAMS.get('capture'), AT=PARAMS.get('at');
+let FR=null, F0=0;
+function apply(j){
   T.ticks=j.loop.ticks;T.uptime=j.uptime_s;T.hog=j.adaptive.hog_cpu_pct;T.vision=j.adaptive.vision_state;
   T.stops=j.decisions.stops;T.lat=j.stop.last_ms;T.wl=j.stop.worst_ms;T.misses=j.decisions.deadline_misses;
-  T.deadline=j.stop.deadline_ms;}catch(e){}}
+  T.deadline=j.stop.deadline_ms;}
+async function poll(){
+  if(CAP){
+    if(!FR){try{FR=(await(await fetch(CAP,{cache:'no-store'})).json()).frames||[];F0=performance.now();}catch(e){return;}}
+    if(!FR||!FR.length)return;
+    const el=AT!==null?parseFloat(AT):(performance.now()-F0)/1000;
+    let i=0;while(i+1<FR.length&&FR[i+1].t<=el)i++;
+    apply(FR[i].data);return;
+  }
+  try{apply(await(await fetch('/telemetry.json',{cache:'no-store'})).json());}catch(e){}}
 
 /* turbulence: particles in a slow vortex, agitated by the load */
 const N=260, P=[];

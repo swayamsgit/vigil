@@ -25,7 +25,12 @@ static inline int vg_json(char *out, size_t cap, const vg_telemetry_t *t)
         (double)t->uptime_ns / 1e9,
         t->loop_ticks, t->loop_overruns, t->loop_worst_ms, t->loop_last_ms, t->safety_cpu_pct,
         t->proposals, t->allowed, t->denied, t->stops, t->deadline_misses,
-        t->last_stop_latency_ms, t->worst_stop_latency_ms, t->last_stop_reason,
+        /* The plant measures the stop at the actuator, which is the number
+         * the interface is about. The loop's own copy stays zero until it
+         * reads one back, and a stop shown as 0.00 ms is worse than none. */
+        t->plant_last_stop_ms > 0.0 ? t->plant_last_stop_ms : t->last_stop_latency_ms,
+        t->plant_worst_stop_ms > 0.0 ? t->plant_worst_stop_ms : t->worst_stop_latency_ms,
+        t->last_stop_reason,
         vg_stop_reason_name(t->last_stop_reason), VG_STOP_DEADLINE_MS,
         t->cmd_velocity, t->applied_velocity, t->position,
         t->vision_state, t->vision_hz, t->hog_cpu_pct,
