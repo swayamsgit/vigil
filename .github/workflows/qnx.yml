@@ -21,6 +21,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Cache the Software Center and its package cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/qnx-cache
+            ~/.qnx/swupdate
+          key: qnx-${{ hashFiles('.github/workflows/qnx.yml') }}
+          restore-keys: qnx-
+
       - name: Room for the SDP
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
@@ -50,6 +59,13 @@ jobs:
 
       - name: Download the QNX Software Center
         run: |
+          mkdir -p "$HOME/qnx-cache"
+          if [ -s "$HOME/qnx-cache/qnx-setup.run" ]; then
+            echo "using the cached installer"
+            cp "$HOME/qnx-cache/qnx-setup.run" "$RUNNER_TEMP/qnx-setup.run"
+            ls -lh "$RUNNER_TEMP/qnx-setup.run"
+            exit 0
+          fi
           # support7.qnx.com drops connections from runners often enough that a
           # plain retry is not enough; retry-all-errors covers the connect phase.
           for attempt in 1 2 3 4 5; do
@@ -63,6 +79,7 @@ jobs:
             sleep $((attempt * 10))
           done
           test -s "$RUNNER_TEMP/qnx-setup.run" || { echo "could not download the Software Center"; exit 1; }
+          cp "$RUNNER_TEMP/qnx-setup.run" "$HOME/qnx-cache/qnx-setup.run"
           ls -lh "$RUNNER_TEMP/qnx-setup.run"
 
       - name: Install the QNX Software Center (headless)
