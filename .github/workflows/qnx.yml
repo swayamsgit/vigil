@@ -117,81 +117,40 @@ jobs:
           . "$HOME/qnx800/qnxsdp-env.sh"
           mkdir -p "$HOME/vm" && cd "$HOME/vm"
           mkqnximage --type=qemu --ssh-ident="$HOME/.ssh/id_rsa" --build
+          # Put the binaries in the system partition and run the timeline at
+          # boot, so the guest's own console is the evidence.
+          sh "$GITHUB_WORKSPACE/scripts/image_snippets.sh" "$HOME/vm" "$GITHUB_WORKSPACE"
+          mkqnximage --type=qemu --ssh-ident="$HOME/.ssh/id_rsa" --build
           ls -la output | head -20
 
-      - name: Boot the guest
+      - name: Boot the guest and let it run the timeline
         run: |
           . "$HOME/qnx800/qnxsdp-env.sh"
           cd "$HOME/vm"
-          ls -la output
+          ls -la output | head -20
           IFS_IMG=$(ls output/ifs.bin 2>/dev/null || ls output/*ifs* 2>/dev/null | head -1)
           DISK=$(ls output/disk*.vmdk 2>/dev/null || ls output/disk*.img 2>/dev/null | head -1)
           echo "ifs=$IFS_IMG disk=$DISK"
-          test -n "$IFS_IMG" && test -n "$DISK" || { echo "no bootable image was produced"; exit 1; }
-          # User-mode networking with a fixed host forward: no bridge, no
-          # address discovery, and the serial console lands in a file we keep.
+          test -n "$IFS_IMG" && test -n "$DISK" || { echo "no bootable image"; exit 1; }
           nohup qemu-system-x86_64 -m 1G -smp 2 -cpu max \
             -kernel "$IFS_IMG" -drive file="$DISK",if=ide,format=vmdk \
-            -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22 \
-            -device virtio-net-pci,netdev=n0 \
+            -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
             -display none -vga none -serial "file:$RUNNER_TEMP/serial.log" \
             > "$RUNNER_TEMP/qemu.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/qemu.pid"
-          up=0
-          for i in $(seq 1 60); do
-            if ssh -p 2222 -i "$HOME/.ssh/id_rsa" -o StrictHostKeyChecking=no \
-                   -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 \
-                   root@127.0.0.1 true 2>/dev/null; then
-              echo "guest answered ssh after $i tries"
-              up=1
+          # Two runs of the timeline, about 25 s each, plus boot time.
+          for i in $(seq 1 45); do
+            if grep -q "VIGIL: done" "$RUNNER_TEMP/serial.log" 2>/dev/null; then
+              echo "the guest finished its timeline after $((i * 10))s"
               break
             fi
-            sleep 3
+            sleep 10
           done
-          echo "---- serial console ----"
-          tail -60 "$RUNNER_TEMP/serial.log" || true
+          kill "$(cat "$RUNNER_TEMP/qemu.pid")" 2>/dev/null || true
+          echo "---- guest console ----"
+          cat "$RUNNER_TEMP/serial.log" || true
           echo "---- qemu stderr ----"
           tail -20 "$RUNNER_TEMP/qemu.log" || true
-          test "$up" = "1" || { echo "the guest never answered"; exit 1; }
-
-      - name: Deploy Vigil into the guest
-        run: |
-          S="ssh -p 2222 -i $HOME/.ssh/id_rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1"
-          SC="scp -P 2222 -i $HOME/.ssh/id_rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
-          $S "mkdir -p /vigil/ui"
-          $SC plant supervisor watchdog vision loadgen telemetry uiserver launch root@127.0.0.1:/vigil/
-          $SC ui/index.html root@127.0.0.1:/vigil/ui/
-          $S "chmod +x /vigil/*; ls -la /vigil; uname -a"
-
-      - name: Run the fault timeline in the guest
-        id: demo
-        run: |
-          S="ssh -p 2222 -i $HOME/.ssh/id_rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1"
-          set +e
-          $S "cd /vigil && ./launch --auto" 2>&1 | tee "$RUNNER_TEMP/demo.log"
-          RC=${PIPESTATUS[0]}
-          echo "exit=$RC" | tee -a "$RUNNER_TEMP/demo.log"
-          echo "rc=$RC" >> "$GITHUB_OUTPUT"
-          exit 0
-
-      - name: Control run with the isolation off
-        run: |
-          S="ssh -p 2222 -i $HOME/.ssh/id_rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1"
-          $S "cd /vigil && ./launch --auto --no-isolation" 2>&1 | tee "$RUNNER_TEMP/control.log" || true
-
-      - name: Capture the interface from the live machine
-        run: |
-          sudo apt-get install -y -qq chromium-browser || sudo snap install chromium || true
-          CH=$(command -v chromium-browser || command -v chromium || echo "")
-          if [ -n "$CH" ]; then
-            ssh -p 2222 -i "$HOME/.ssh/id_rsa" -o StrictHostKeyChecking=no \
-                -o UserKnownHostsFile=/dev/null -N -L 8080:127.0.0.1:8080 root@127.0.0.1 &
-            sleep 4
-            "$CH" --headless --disable-gpu --no-sandbox --hide-scrollbars \
-                  --window-size=1600,900 --virtual-time-budget=6000 \
-                  --screenshot="$RUNNER_TEMP/interface.png" http://127.0.0.1:8080/ || true
-          fi
-          ls -la "$RUNNER_TEMP"/*.png || true
 
       - name: Upload the evidence
         if: always()
@@ -207,8 +166,8 @@ jobs:
 
       - name: Gate on the deadline
         run: |
-          if [ "${{ steps.demo.outputs.rc }}" != "0" ]; then
-            echo "the safety property did not hold in the guest"
-            exit 1
-          fi
-          echo "every stop landed inside the deadline"
+          LOG="$RUNNER_TEMP/serial.log"
+          test -s "$LOG" || { echo "no guest console was captured"; exit 1; }
+          grep -E "RESULT:|isolation |worst stop latency|deadline misses|stops " "$LOG" || true
+          grep -q "RESULT: HELD" "$LOG" || { echo "the isolated run did not hold its deadline"; exit 1; }
+          echo "the safety loop held its deadline inside the guest"
