@@ -68,7 +68,8 @@ int main(int argc, char **argv)
     char   *super_argv[]     = { "supervisor", NULL };
     char   *watch_argv[]     = { "watchdog", NULL };
     char   *vision_argv[]    = { "vision", "--target", "2.0", NULL };
-    char   *load_argv[]      = { "loadgen", "--threads", "4", NULL };
+    char   threads_arg[8]    = "4";
+    char   *load_argv[]      = { "loadgen", "--threads", threads_arg, NULL };
     char   *ui_argv[]        = { "uiserver", "ui/index.html", NULL };
     vg_telemetry_t *tel;
     struct sched_param sp;
@@ -84,7 +85,7 @@ int main(int argc, char **argv)
         long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
         threads = (int)(ncpu > 0 ? ncpu * 2 : 4);
     }
-    snprintf(load_argv[2], 8, "%d", threads);
+    snprintf(threads_arg, sizeof(threads_arg), "%d", threads);
 
     /* The launcher outranks everything, so it can still stop the test when
      * the machine is saturated. */
