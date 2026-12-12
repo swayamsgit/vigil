@@ -173,6 +173,8 @@ jobs:
         run: |
           LOG="$RUNNER_TEMP/serial.log"
           test -s "$LOG" || { echo "no guest console was captured"; exit 1; }
+          echo "---- digest ----"
+          grep -nE "built |supervisor: tick|STOP latched|launch: T\+|isolation=|RESULT:|VIGIL: " "$LOG" | head -80 || true
           echo "---- full guest console ----"
           cat "$LOG"
           grep -E "RESULT:|isolation=|worst stop latency|deadline misses|stops |VIGIL: .*exit=" "$LOG" || true
