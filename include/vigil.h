@@ -22,6 +22,12 @@
 /* ---- safety envelope ---------------------------------------------- */
 #define VG_MAX_VELOCITY      1.0  /* m/s, hard envelope on any command     */
 
+/* ---- pulses ------------------------------------------------------- */
+/* 1..127 are the codes an application may use. 1 is the supervisor's
+ * "I am alive" pulse to the watchdog; 2 is the loop's own tick. */
+#define VG_PULSE_ALIVE   1
+#define VG_PULSE_TICK    2
+
 /* ---- well known names --------------------------------------------- */
 #define VG_PLANT_PATH    "/dev/vigil/plant"
 #define VG_SUPERVISOR    "vigil_supervisor"
@@ -58,7 +64,8 @@ enum vg_rule {
     VG_RULE_IDENTITY,
     VG_RULE_ENVELOPE,
     VG_RULE_FRESHNESS,
-    VG_RULE_HEARTBEAT
+    VG_RULE_HEARTBEAT,
+    VG_RULE_LATCHED
 };
 
 const char *vg_rule_name(int r);
@@ -124,6 +131,8 @@ typedef struct {
     double   last_stop_latency_ms;
     double   worst_stop_latency_ms;
     uint64_t uptime_ns;
+    uint32_t commands;          /* velocity commands the plant accepted   */
+    uint32_t refused;           /* commands the plant threw out           */
 } vg_plant_state_t;
 
 typedef struct {
@@ -185,6 +194,13 @@ typedef struct {
     /* stop latency, the number the whole demo is about */
     double   last_stop_latency_ms;
     double   worst_stop_latency_ms;
+    double   stop_detect_ms;   /* fault -> the loop decided to stop      */
+
+    /* how the stop was reached: every path is counted, not assumed */
+    uint32_t latches;
+    uint32_t disconnects;
+    uint32_t registrations;
+    uint32_t allowed_at_latch;
 
     /* priority isolation, as the launcher set it up */
     int32_t  iso_active;

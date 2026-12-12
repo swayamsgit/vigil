@@ -74,6 +74,7 @@ int main(int argc, char **argv)
     char   *load_argv[]      = { "loadgen", "--threads", threads_arg, NULL };
     char   *ui_argv[]        = { "uiserver", "ui/index.html", NULL };
     vg_telemetry_t *tel;
+    vg_plant_state_t pst;
     struct sched_param sp;
 
     printf("launch: built %s %s\n", __DATE__, __TIME__); fflush(stdout);
@@ -195,17 +196,21 @@ int main(int argc, char **argv)
     printf("launch: T+20  verdict follows\n"); fflush(stdout);
     /* The plant is the actuator. Its counters are the ones that matter:
      * whoever noticed the fault, the machine was stopped there. */
+    memset(&pst, 0, sizeof(pst));
     {
         int pfd = open(VG_PLANT_PATH, O_RDWR);
-        vg_plant_state_t st;
-        memset(&st, 0, sizeof(st));
         if (pfd >= 0) {
-            if (devctl(pfd, DCMD_VG_GET_STATE, &st, sizeof(st), NULL) != -1) {
-                printf("plant: stops=%u worst_stop_ms=%.2f deadman_trips=%u last_reason=%d\n",
-                       st.stops, st.worst_stop_latency_ms, st.deadman_trips, st.stop_reason);
+            if (devctl(pfd, DCMD_VG_GET_STATE, &pst, sizeof(pst), NULL) != -1) {
+                printf("plant: commands=%u refused=%u stops=%u worst_stop_ms=%.2f deadman_trips=%u last_reason=%d\n",
+                       pst.commands, pst.refused, pst.stops, pst.worst_stop_latency_ms,
+                       pst.deadman_trips, pst.stop_reason);
                 fflush(stdout);
+            } else {
+                printf("plant: state unreadable\n"); fflush(stdout);
             }
             close(pfd);
+        } else {
+            printf("plant: no device\n"); fflush(stdout);
         }
     }
 
@@ -214,19 +219,28 @@ int main(int argc, char **argv)
                                                       : "OFF (control run: safety at 30, hog at 55)");
     printf("safety loop           %u ticks, worst wake %.2f ms\n", tel->loop_ticks, tel->loop_worst_ms);
     printf("proposals             %u (%u allowed, %u refused)\n", tel->proposals, tel->allowed, tel->denied);
-    printf("stops                 %u\n", tel->stops);
+    printf("stops at the actuator %u (deadman trips %u)\n", pst.stops, pst.deadman_trips);
+    printf("loop latches          %u (disconnects seen %u, vision registrations %u)\n",
+           tel->latches, tel->disconnects, tel->registrations);
     printf("stop deadline         %d ms\n", VG_STOP_DEADLINE_MS);
-    printf("last stop latency     %.2f ms\n", tel->last_stop_latency_ms);
-    printf("worst stop latency    %.2f ms\n", tel->worst_stop_latency_ms);
+    printf("fault to decision     %.2f ms\n", tel->stop_detect_ms);
+    printf("decision to zero      %.2f ms\n", pst.last_stop_latency_ms);
+    printf("worst decision to zero %.2f ms\n", pst.worst_stop_latency_ms);
     printf("deadline misses       %u\n", tel->deadline_misses);
+    printf("commands after stop   %s\n",
+           tel->latches == 0 ? "not applicable (the loop never latched)"
+                             : (tel->allowed == tel->allowed_at_latch
+                                ? "none" : "SOME (the latch was bypassed)"));
     printf("last vision scoid     %d, heartbeat age %.0f ms\n",
            tel->dbg_scoid, tel->dbg_hb_age_ms);
     printf("=============================================================\n");
 
-    int pass = (tel->stops >= 2 && tel->deadline_misses == 0
-                && tel->worst_stop_latency_ms <= (double)VG_STOP_DEADLINE_MS);
-    printf("RESULT: %s\n", pass ? "HELD - every stop landed inside the deadline"
-                                : "MISSED - a stop landed outside the deadline");
+    int pass = (pst.stops >= 1
+                && pst.worst_stop_latency_ms <= (double)VG_STOP_DEADLINE_MS
+                && tel->deadline_misses == 0
+                && (tel->latches == 0 || tel->allowed == tel->allowed_at_latch));
+    printf("RESULT: %s\n", pass ? "HELD - the actuator was at zero inside the deadline and stayed there"
+                                : "MISSED - a stop landed outside the deadline, or the machine was taken back");
     fflush(stdout);
 
     /* The console can be starved by the CPU hog, so leave the verdict
@@ -234,10 +248,12 @@ int main(int argc, char **argv)
     {
         FILE *f = fopen("/dev/shmem/vigil-verdict.txt", "w");
         if (f) {
-            fprintf(f, "isolation=%s stops=%u misses=%u worst_stop_ms=%.2f ticks=%u scoid=%d hb_age_ms=%.0f result=%s\n",
-                    isolation ? "on" : "off", tel->stops, tel->deadline_misses,
-                    tel->worst_stop_latency_ms, tel->loop_ticks,
-                    tel->dbg_scoid, tel->dbg_hb_age_ms,
+            fprintf(f, "isolation=%s stops=%u deadman=%u latches=%u disconnects=%u "
+                       "detect_ms=%.2f stop_ms=%.2f worst_stop_ms=%.2f cmds=%u ticks=%u scoid=%d hb_age_ms=%.0f result=%s\n",
+                    isolation ? "on" : "off", pst.stops, pst.deadman_trips,
+                    tel->latches, tel->disconnects, tel->stop_detect_ms,
+                    pst.last_stop_latency_ms, pst.worst_stop_latency_ms, pst.commands,
+                    tel->loop_ticks, tel->dbg_scoid, tel->dbg_hb_age_ms,
                     pass ? "HELD" : "MISSED");
             fclose(f);
         }

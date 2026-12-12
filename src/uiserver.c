@@ -10,6 +10,7 @@
 #include <string.h>
 #include <errno.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -35,6 +36,26 @@ static char *slurp(const char *path, size_t *len)
     fclose(f);
     *len = (size_t)n;
     return buf;
+}
+
+/* The interface shows the actuator itself, not a copy of it. This process
+ * reads the plant directly, so the safety loop never does I/O for a chart. */
+static void mirror_plant(vg_telemetry_t *t)
+{
+    int fd = open(VG_PLANT_PATH, O_RDWR);
+    vg_plant_state_t st;
+
+    if (fd < 0)
+        return;
+    memset(&st, 0, sizeof(st));
+    if (devctl(fd, DCMD_VG_GET_STATE, &st, sizeof(st), NULL) != -1) {
+        t->seq++;
+        t->position         = st.position;
+        t->applied_velocity = st.applied_velocity;
+        t->cmd_velocity     = st.command_velocity;
+        t->seq++;
+    }
+    close(fd);
 }
 
 static void respond(int fd, const char *status, const char *type,
@@ -93,7 +114,9 @@ int main(int argc, char **argv)
                 *sp2 = 0;
                 if (!strncmp(sp1 + 1, "/telemetry.json", 15)) {
                     char *body = malloc(16384);
-                    int len = vg_json(body, 16384, tel);
+                    int len;
+                    mirror_plant(tel);
+                    len = vg_json(body, 16384, tel);
                     respond(fd, "200 OK", "application/json", body, (size_t)len);
                     free(body);
                 } else {

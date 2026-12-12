@@ -26,6 +26,7 @@ const char *vg_rule_name(int r)
     case VG_RULE_ENVELOPE:   return "envelope";
     case VG_RULE_FRESHNESS:  return "freshness";
     case VG_RULE_HEARTBEAT:  return "heartbeat";
+    case VG_RULE_LATCHED:    return "latched";
     default:                 return "?";
     }
 }

@@ -22,6 +22,31 @@
 #include "vg_time.h"
 #include "vg_iso.h"
 
+static uint64_t last_alive_ns;
+
+/* The watchdog's own clock. Waiting on a receive timeout is the obvious
+ * way to do this, and it is the reason the last version never fired: the
+ * timeout was never armed, so a silent supervisor looked exactly like a
+ * busy one. A thread that sleeps and pulses is a clock that cannot be
+ * disarmed by anything the supervisor does. */
+static void *check_thread(void *arg)
+{
+    int      chid   = (int)(intptr_t)arg;
+    uint64_t period = (uint64_t)(VG_WATCHDOG_MS / 2) * 1000000ull;
+    uint64_t next   = vg_now_ns() + period;
+
+    for (;;) {
+        struct timespec ts = { (time_t)(next / 1000000000ull),
+                               (long)(next % 1000000000ull) };
+        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+        MsgSendPulse(chid, SIGEV_PULSE_PRIO_INHERIT, VG_PULSE_TICK, 0);
+        next += period;
+        if (next + period < vg_now_ns())
+            next = vg_now_ns() + period;
+    }
+    return NULL;
+}
+
 int main(int argc, char **argv)
 {
     name_attach_t *attach;
@@ -65,33 +90,46 @@ int main(int argc, char **argv)
            VG_WATCHDOG_MS, iso > 0 ? "ON" : "OFF");
     fflush(stdout);
 
+    last_alive_ns = vg_now_ns();
+    {
+        pthread_t tid;
+        if (pthread_create(&tid, NULL, check_thread, (void *)(intptr_t)attach->chid) != EOK)
+            fprintf(stderr, "watchdog: no check thread: %s\n", strerror(errno));
+    }
+
     for (;;) {
         struct _pulse pulse;
-        uint64_t deadline = vg_now_ns() + (uint64_t)VG_WATCHDOG_MS * 1000000ull;
-        int rcvid;
+        int rcvid = MsgReceive(attach->chid, &pulse, sizeof(pulse), NULL);
 
-        TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, NULL, &deadline, NULL);
-        rcvid = MsgReceive(attach->chid, &pulse, sizeof(pulse), NULL);
+        if (rcvid != 0)
+            continue;                       /* nothing else talks to us */
 
-        if (rcvid == -1 && errno == ETIMEDOUT) {
-            vg_actuator_cmd_t cmd;
-            vg_plant_state_t  st;
+        if (pulse.code == VG_PULSE_TICK) {
+            uint64_t now = vg_now_ns();
 
-            memset(&cmd, 0, sizeof(cmd));
-            cmd.velocity   = 0.0;
-            cmd.generation = VG_STOP_WATCHDOG;
-            cmd.trigger_ns = deadline;
+            if (now - last_alive_ns > (uint64_t)VG_WATCHDOG_MS * 1000000ull) {
+                vg_actuator_cmd_t cmd;
+                vg_plant_state_t  st;
 
-            devctl(plant_fd, DCMD_VG_STOP, &cmd, sizeof(cmd), NULL);
-            memset(&st, 0, sizeof(st));
-            if (devctl(plant_fd, DCMD_VG_GET_STATE, &st, sizeof(st), NULL) == EOK) {
-                trips++;
-                printf("WATCHDOG  supervisor silent past %d ms, actuator zeroed, latency=%.2f ms, trips=%llu\n",
-                       VG_WATCHDOG_MS, st.last_stop_latency_ms, (unsigned long long)trips);
-                fflush(stdout);
+                memset(&cmd, 0, sizeof(cmd));
+                cmd.velocity   = 0.0;
+                cmd.generation = VG_STOP_WATCHDOG;
+                cmd.trigger_ns = last_alive_ns + (uint64_t)VG_WATCHDOG_MS * 1000000ull;
+
+                devctl(plant_fd, DCMD_VG_STOP, &cmd, sizeof(cmd), NULL);
+                memset(&st, 0, sizeof(st));
+                if (devctl(plant_fd, DCMD_VG_GET_STATE, &st, sizeof(st), NULL) != -1) {
+                    trips++;
+                    if (trips <= 3) {
+                        printf("WATCHDOG  supervisor silent past %d ms, actuator zeroed, latency=%.2f ms, trips=%llu\n",
+                               VG_WATCHDOG_MS, st.last_stop_latency_ms, (unsigned long long)trips);
+                        fflush(stdout);
+                    }
+                }
             }
+        } else {
+            last_alive_ns = vg_now_ns();    /* the supervisor is alive */
         }
-        /* a pulse means the supervisor is alive: nothing to do */
     }
     return 0;
 }

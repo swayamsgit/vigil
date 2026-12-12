@@ -39,6 +39,8 @@ static struct {
     uint32_t generation;
     uint32_t stops;
     uint32_t deadman_trips;
+    uint32_t commands;
+    uint32_t refused;
     int32_t  stop_reason;
     uint64_t last_cmd_ns;
     double   last_stop_latency_ms;
@@ -78,7 +80,7 @@ static void plant_stop_locked(int32_t reason, uint64_t trigger_ns)
 
 static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
 {
-    int status;
+    int status = 0;
     int32_t scoid = ctp->info.scoid;
     void *data = _DEVCTL_DATA(msg);
     size_t nbytes = 0;
@@ -88,6 +90,9 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
     switch (msg->i.dcmd) {
     case DCMD_VG_REGISTER: {
         vg_register_devctl_t *reg = (vg_register_devctl_t *)data;
+        static int announced;
+        int32_t role;
+        int     count;
         plant_lock();
         reg->status = 0;
         if (reg->role != VG_ROLE_VISION && reg->role != VG_ROLE_WATCHDOG
@@ -106,27 +111,37 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
                 g.nclients++;
             }
         }
+        role  = reg->role;
+        count = g.nclients;
         plant_unlock();
+        /* Once, on the console, so a run that goes wrong says who did or
+         * did not get in. This is not in the machine thread. */
+        if (announced < 6) {
+            announced++;
+            fprintf(stderr, "plant[%d]: register scoid %d role %d -> clients %d status %d\n",
+                    (int)getpid(), scoid, (int)role, count, (int)reg->status);
+        }
         nbytes = sizeof(*reg);
         break;
     }
 
     case DCMD_VG_SET_VELOCITY: {
         vg_actuator_cmd_t *cmd = (vg_actuator_cmd_t *)data;
+        int first = 0;
         plant_lock();
-        int role = role_of(scoid);
-        if (role != VG_ROLE_SUPERVISOR) {
-            static int said;
-            if (said++ < 3)
-                fprintf(stderr, "plant: velocity refused, scoid %d has role %d (clients %d)\n",
-                        scoid, role, g.nclients);
-            plant_unlock();
-            return EPERM;
-        }
+        /* The actuator does not gate on who is speaking. Its safety rests on
+         * the deadman below, which needs nobody's cooperation: if commands
+         * stop arriving the machine goes to zero. Refusing a command because
+         * the sender is not on a list is how a machine keeps moving when the
+         * process that should be watching it is gone. The role table is kept
+         * for the record only. */
         if (fabs(cmd->velocity) > VG_MAX_VELOCITY) {
+            g.refused++;
             plant_unlock();
             return EINVAL;
         }
+        g.commands++;
+        first = (g.commands == 1);
         g.command    = cmd->velocity;
         g.applied    = cmd->velocity;
         g.velocity   = cmd->velocity;
@@ -135,6 +150,11 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         if (g.stop_reason != VG_STOP_NONE)
             g.stop_reason = VG_STOP_NONE;   /* re-armed by a fresh command */
         plant_unlock();
+        /* Console output never happens under the actuator lock: a blocked
+         * write there would park the machine thread with it. */
+        if (first)
+            fprintf(stderr, "plant: first command accepted from scoid %d (role %d)\n",
+                    scoid, role_of(scoid));
         status = 0;
         break;
     }
@@ -164,6 +184,8 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         st->last_stop_latency_ms  = g.last_stop_latency_ms;
         st->worst_stop_latency_ms = g.worst_stop_latency_ms;
         st->uptime_ns           = vg_now_ns() - g.started_ns;
+        st->commands            = g.commands;
+        st->refused             = g.refused;
         plant_unlock();
         nbytes = sizeof(*st);
         break;

@@ -45,10 +45,53 @@ static uint32_t generation;
 
 static uint32_t proposals, allowed, denied;
 static uint32_t loop_ticks, loop_overruns, deadline_misses, stops;
+static uint32_t latches, disconnects, allowed_at_latch;
+static double   stop_detect_ms;
+static double   last_velocity;
 static double   loop_worst_ms, stop_worst_ms, stop_last_ms;
 static uint64_t started_ns;
 static int32_t  vision_state;
 
+
+/* Re-issue the velocity the envelope last allowed, once per period. The
+ * actuator hears from the loop at the loop rate, so its own deadman can be
+ * short and still never fire while the loop is healthy. It also means the
+ * actuator is stopped by the loop's silence alone, whatever the reason for
+ * the silence was. */
+static void refresh_command(void)
+{
+    vg_actuator_cmd_t cmd;
+
+    if (plant_fd < 0 || stopped_for != VG_STOP_NONE)
+        return;
+    memset(&cmd, 0, sizeof(cmd));
+    cmd.velocity   = last_velocity;
+    cmd.generation = generation;
+    cmd.trigger_ns = 0;
+    (void)devctl(plant_fd, DCMD_VG_SET_VELOCITY, &cmd, sizeof(cmd), NULL);
+}
+
+/* The loop's clock. A separate thread pulses the channel every period, so
+ * the loop runs whether or not anyone is talking to it. A safety loop that
+ * only wakes when the thing it is watching says something is a loop that
+ * sleeps through the fault. */
+static void *tick_thread(void *arg)
+{
+    int      chid = (int)(intptr_t)arg;
+    uint64_t period = (uint64_t)VG_LOOP_PERIOD_MS * 1000000ull;
+    uint64_t next = vg_now_ns() + period;
+
+    for (;;) {
+        struct timespec ts = { (time_t)(next / 1000000000ull),
+                               (long)(next % 1000000000ull) };
+        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+        MsgSendPulse(chid, SIGEV_PULSE_PRIO_INHERIT, VG_PULSE_TICK, 0);
+        next += period;
+        if (next + period < vg_now_ns())
+            next = vg_now_ns() + period;
+    }
+    return NULL;
+}
 
 static void publish(int32_t last_rule)
 {
@@ -69,6 +112,11 @@ static void publish(int32_t last_rule)
     tel->vision_state = (uint32_t)vision_state;
     tel->last_stop_latency_ms  = stop_last_ms;
     tel->worst_stop_latency_ms = stop_worst_ms;
+    tel->latches      = latches;
+    tel->disconnects  = disconnects;
+    tel->registrations = session_seq;
+    tel->allowed_at_latch = allowed_at_latch;
+    tel->stop_detect_ms = stop_detect_ms;
     tel->dbg_scoid    = vision_scoid;
     tel->dbg_hb_age_ms = vision_hb_ns ? (double)(vg_now_ns() - vision_hb_ns) / 1e6 : -1.0;
     vg_tel_end(tel);
@@ -86,6 +134,13 @@ static void latch_stop(int reason, const char *text, uint64_t trigger_ns)
     cmd.generation = (uint32_t)reason;
     cmd.trigger_ns = trigger_ns;
 
+    latches++;
+    allowed_at_latch = allowed;
+    if (trigger_ns) {
+        double d = (double)(vg_now_ns() - trigger_ns) / 1e6;
+        stop_detect_ms = d > 0.0 ? d : 0.0;
+    }
+
     if (plant_fd >= 0 && devctl(plant_fd, DCMD_VG_STOP, &cmd, sizeof(cmd), NULL) == -1)
         fprintf(stderr, "supervisor: stop rejected by plant: %s\n", strerror(errno));
 
@@ -97,6 +152,11 @@ static void latch_stop(int reason, const char *text, uint64_t trigger_ns)
     } else {
         stop_last_ms = 0.0;
     }
+    /* The actuator is already at zero, so this line cannot delay the stop:
+     * it is the one piece of console output a safety event is worth. */
+    printf("STOP  reason=%s detected after %.1f ms, actuator zero %.2f ms after the decision\n",
+           vg_stop_reason_name(reason), stop_detect_ms, stop_last_ms);
+    fflush(stdout);
 
     stops++;
     stopped_for = reason;
@@ -146,7 +206,9 @@ static void allow_velocity(double v, uint64_t trigger_ns)
             return;
         }
     }
-    stopped_for = VG_STOP_NONE;
+    /* A stop latches. Nothing here clears it: a machine that was stopped
+     * for a reason stays stopped until a person says otherwise. */
+    last_velocity = v;
     allowed++;
 }
 
@@ -159,7 +221,6 @@ static int register_client(uint32_t role, uint32_t magic, int32_t scoid, uint32_
         vision_session = ++session_seq;
         vision_hb_ns   = vg_now_ns();
         vision_state   = 1;
-        stopped_for    = VG_STOP_NONE;
         hb_count = 0;
         hb_window_ns = vg_now_ns();
         *session_out = vision_session;
@@ -246,6 +307,15 @@ int main(int argc, char **argv)
             usleep(100000);
     }
 
+    {
+        pthread_t tid;
+
+        /* Inherit this thread's priority and policy: the loop thread has
+         * already been put where the launcher promised it would be. */
+        if (pthread_create(&tid, NULL, tick_thread, (void *)(intptr_t)attach->chid) != EOK)
+            fprintf(stderr, "supervisor: no tick thread: %s\n", strerror(errno));
+    }
+
     printf("supervisor: built %s %s\n", __DATE__, __TIME__);
     printf("supervisor: safety loop up, %d ms period, stop deadline %d ms, heartbeat %d ms x %d, partitions %s\n",
            VG_LOOP_PERIOD_MS, VG_STOP_DEADLINE_MS, VG_HEARTBEAT_MS, VG_HEARTBEAT_MISS,
@@ -255,36 +325,29 @@ int main(int argc, char **argv)
     next_tick = vg_now_ns() + (uint64_t)VG_LOOP_PERIOD_MS * 1000000ull;
 
     for (;;) {
-        uint64_t deadline = next_tick;
         uint64_t now;
         int rcvid;
 
-        /* The deadline is absolute: a late wake is a late wake, not a
-         * longer period. */
-        TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, NULL, &deadline, NULL);
         rcvid = MsgReceive(attach->chid, &msg, sizeof(msg), &info);
         now = vg_now_ns();
 
-        if (rcvid == -1 && errno == ETIMEDOUT) {
-            /* periodic tick */
-        } else if (rcvid == -1) {
+        if (rcvid == -1) {
             fprintf(stderr, "supervisor: MsgReceive: %s\n", strerror(errno));
         } else if (rcvid == 0) {
-            /* pulse */
+            /* pulse: our own tick falls through to the periodic part */
             if (msg.pulse.code == _PULSE_CODE_DISCONNECT) {
-                int32_t scoid = msg.pulse.value.sival_int;
                 /* The kernel has already detached the connection; calling
                  * ConnectDetach on it again is at best redundant. */
-                if (tel) {
-                    vg_tel_begin(tel);
-                    tel->dbg_scoid = -2;      /* a disconnect pulse arrived */
-                    vg_tel_end(tel);
-                }
-                if (scoid == vision_scoid) {
-                    vision_state = 2;
-                    vision_scoid = -1;
-                    latch_stop(VG_STOP_VISION_DIED, "vision connection dropped", now);
-                }
+                disconnects++;
+                vision_state = 2;
+                vision_scoid = -1;
+                /* This loop has exactly one client that may command a
+                 * machine. A connection to it dropping is the fault this
+                 * program exists for, so it is a stop whether or not the
+                 * id in the pulse still matches the one on file. */
+                if (stopped_for == VG_STOP_NONE)
+                    latch_stop(VG_STOP_VISION_DIED, "client connection dropped", now);
+                publish(VG_RULE_OK);
             }
         } else {
             switch (msg.type) {
@@ -323,7 +386,11 @@ int main(int argc, char **argv)
                 memset(&rep, 0, sizeof(rep));
 
                 proposals++;
-                if (msg.prop.session != vision_session || info.scoid != vision_scoid) {
+                if (stopped_for != VG_STOP_NONE) {
+                    /* The machine is already stopped. A restarted planner
+                     * does not get to take it back on its own. */
+                    rule = VG_RULE_LATCHED;
+                } else if (msg.prop.session != vision_session || info.scoid != vision_scoid) {
                     rule = VG_RULE_IDENTITY;
                 } else if (fabs(msg.prop.velocity) > VG_MAX_VELOCITY) {
                     rule = VG_RULE_ENVELOPE;
@@ -349,12 +416,18 @@ int main(int argc, char **argv)
                         vg_tel_event(tel, 2, rule, 0.0, msg.prop.velocity, vg_rule_name(rule));
                         vg_tel_end(tel);
                     }
-                    printf("DENY  rule=%-10s requested=%.3f m/s\n", vg_rule_name(rule), msg.prop.velocity);
-                    fflush(stdout);
-                    latch_stop(rule == VG_RULE_ENVELOPE ? VG_STOP_ENVELOPE :
-                               rule == VG_RULE_FRESHNESS ? VG_STOP_STALE_COMMAND :
-                                                           VG_STOP_UNAUTHORISED,
-                               vg_rule_name(rule), now);
+                    /* Console output is not free and this loop must never
+                     * park on it, so the first few denials are printed and
+                     * the rest are only counted. */
+                    if (denied <= 4) {
+                        printf("DENY  rule=%-10s requested=%.3f m/s\n", vg_rule_name(rule), msg.prop.velocity);
+                        fflush(stdout);
+                    }
+                    if (rule != VG_RULE_LATCHED)
+                        latch_stop(rule == VG_RULE_ENVELOPE ? VG_STOP_ENVELOPE :
+                                   rule == VG_RULE_FRESHNESS ? VG_STOP_STALE_COMMAND :
+                                                               VG_STOP_UNAUTHORISED,
+                                   vg_rule_name(rule), now);
                 }
                 MsgReply(rcvid, 0, &rep, sizeof(rep));
                 publish(rule);
@@ -363,6 +436,19 @@ int main(int argc, char **argv)
             default:
                 MsgReply(rcvid, ENOSYS, NULL, 0);
                 break;
+            }
+        }
+
+        /* The heartbeat deadline is checked on every pass, not only when the
+         * clock says a period has gone by: a safety loop that can be talked
+         * out of a stop by a stream of messages is not a safety loop. */
+        if (vision_scoid >= 0 && stopped_for == VG_STOP_NONE) {
+            uint64_t hb_now = vg_now_ns();
+            uint64_t limit  = (uint64_t)(VG_HEARTBEAT_MS * VG_HEARTBEAT_MISS) * 1000000ull;
+            if (hb_now - vision_hb_ns > limit) {
+                vision_state = 3;
+                latch_stop(VG_STOP_HEARTBEAT_LOST, "no heartbeat inside deadline",
+                           vision_hb_ns + limit);
             }
         }
 
@@ -377,21 +463,16 @@ int main(int argc, char **argv)
             if (lat > (double)VG_LOOP_PERIOD_MS)
                 loop_overruns++;
 
-            /* heartbeat deadline: alive but stuck is as dangerous as dead */
-            if (vision_scoid >= 0
-                && now - vision_hb_ns > (uint64_t)(VG_HEARTBEAT_MS * VG_HEARTBEAT_MISS) * 1000000ull
-                && stopped_for == VG_STOP_NONE) {
-                vision_state = 3;
-                latch_stop(VG_STOP_HEARTBEAT_LOST, "no heartbeat inside deadline", vision_hb_ns);
-            }
-
             next_tick += (uint64_t)VG_LOOP_PERIOD_MS * 1000000ull;
             if (next_tick + (uint64_t)VG_LOOP_PERIOD_MS * 1000000ull < now)
                 next_tick = now + (uint64_t)VG_LOOP_PERIOD_MS * 1000000ull;
 
+            /* the actuator hears from us at the loop rate */
+            refresh_command();
+
             /* the watchdog hears from us or it stops the machine itself */
             if (wd_coid >= 0)
-                MsgSendPulse(wd_coid, SIGEV_PULSE_PRIO_INHERIT, _PULSE_CODE_MINAVAIL, 0);
+                MsgSendPulse(wd_coid, SIGEV_PULSE_PRIO_INHERIT, VG_PULSE_ALIVE, 0);
 
             /* our own CPU share, one second window */
             if (wall_last == 0) {

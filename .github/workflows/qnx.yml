@@ -200,7 +200,7 @@ jobs:
           # Printed last on purpose: the log viewer only shows the tail, and
           # these are the lines that explain the result.
           echo "---- digest (last lines first) ----"
-          grep -nE "built |supervisor:|launch: |isolation=|RESULT:|VIGIL: " "$LOG" | tail -80 || true
+          grep -nE "built |supervisor:|launch: |plant: |plant\[|isolation=|RESULT:|VIGIL: |latches|decision to zero|commands after" "$LOG" | tail -80 || true
           echo "---- verdict ----"
           echo "$verdict"
           exit $rc
