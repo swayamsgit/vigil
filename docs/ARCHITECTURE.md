@@ -8,11 +8,18 @@ here is the oldest and strongest one QNX has: a `SCHED_FIFO` thread at a
 higher priority runs whenever it is ready, and no thread below it can take the
 CPU away, no matter how much it wants to.
 
-Vigil is built so that promise is measurable, and so the failure without it is
-visible in the same three minutes. `launch --auto` runs the faults with the
-safety loop at priority 60 and the CPU hog at 55. `launch --auto
---no-partitions` runs the identical code with the hog also at 55, and the
-deadline breaks. One priority step is the whole difference.
+Vigil is built so that promise is measurable. `launch --auto` runs the faults
+with the safety loop at priority 60 and the CPU hog at 55. `launch --auto
+--no-isolation` runs the identical code with the loop at 30, below the hog, and
+repeats every fault.
+
+On this guest both runs hold the 20 ms deadline. The isolated stops measured
+2.44-13.91 ms and the unisolated stops 4.57-10.84 ms, and which condition is
+faster changes between runs. The honest reading is that the starvation load is
+polite: it yields for 100 microseconds every millisecond so that the console and
+the interface keep running, and those windows are enough for a loop at priority
+30 to meet a 20 ms deadline. A load that never yielded would stop the
+unisolated loop outright, and would also stop the evidence being recorded.
 
 ## Domains
 
@@ -79,5 +86,10 @@ previous wake, so a late wake is not averaged away.
 | `kill -9 vision` | the kernel's disconnect pulse notices a dead client immediately |
 | `--stall` | a heartbeat deadline notices a planner that is alive but useless |
 | `--rogue` | the envelope is enforced on the command, not on the intent |
-| loadgen | the safety partition's budget holds while the CPU is saturated |
-| `--no-partitions` | the same faults without the budget, for comparison |
+| loadgen | the safety loop meets its deadline with four threads above it holding the CPU |
+| `--no-isolation` | the same faults with the priority gap removed, for comparison |
+
+The stalled-planner fault lands at T+13.3, three seconds after the starvation
+starts, and the machine is held there for six seconds. A planner that goes quiet
+on an idle machine proves nothing, because any scheduler notices it. The fault
+only means something if the CPU is already taken when it arrives.
