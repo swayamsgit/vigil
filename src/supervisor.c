@@ -98,8 +98,14 @@ static void latch_stop(int reason, const char *text, uint64_t trigger_ns)
 
     stops++;
     stopped_for = reason;
-    printf("supervisor: STOP latched, reason %s, %u total\n", vg_stop_reason_name(reason), stops);
-    fflush(stdout);
+    /* No console I/O here. A safety loop that blocks writing to a console
+     * the CPU hog is starving is a safety loop that stops. The event goes
+     * into the telemetry ring; whoever can afford to print it does. */
+    if (tel) {
+        vg_tel_begin(tel);
+        vg_tel_event(tel, 3, reason, stop_last_ms, 0.0, vg_stop_reason_name(reason));
+        vg_tel_end(tel);
+    }
     if (stop_last_ms > (double)VG_STOP_DEADLINE_MS)
         deadline_misses++;
 
@@ -109,11 +115,6 @@ static void latch_stop(int reason, const char *text, uint64_t trigger_ns)
         vg_tel_end(tel);
     }
     publish(VG_RULE_OK);
-
-    printf("STOP  reason=%-15s latency=%6.2f ms  deadline=%d ms  %s\n",
-           vg_stop_reason_name(reason), stop_last_ms, VG_STOP_DEADLINE_MS,
-           stop_last_ms <= (double)VG_STOP_DEADLINE_MS ? "HELD" : "MISSED");
-    fflush(stdout);
 }
 
 static void allow_velocity(double v, uint64_t trigger_ns)
@@ -362,12 +363,6 @@ int main(int argc, char **argv)
             if (lat > (double)VG_LOOP_PERIOD_MS)
                 loop_overruns++;
 
-            if (vision_scoid >= 0 && now - vision_hb_ns > 120000000ull) {
-                printf("supervisor: heartbeat late by %.0f ms, scoid %d\n",
-                       (double)(now - vision_hb_ns) / 1e6, vision_scoid);
-                fflush(stdout);
-            }
-
             /* heartbeat deadline: alive but stuck is as dangerous as dead */
             if (vision_scoid >= 0
                 && now - vision_hb_ns > (uint64_t)(VG_HEARTBEAT_MS * VG_HEARTBEAT_MISS) * 1000000ull
@@ -401,13 +396,6 @@ int main(int argc, char **argv)
                 }
                 wall_last = now;
                 cpu_last  = c;
-            }
-
-            if (loop_ticks % 20 == 0) {
-                printf("supervisor: tick %u, lat %.1f ms, vision_scoid %d, hb age %.0f ms, stopped_for %d\n",
-                       loop_ticks, lat, vision_scoid,
-                       vision_hb_ns ? (double)(now - vision_hb_ns) / 1e6 : -1.0, stopped_for);
-                fflush(stdout);
             }
 
             publish(VG_RULE_OK);

@@ -239,11 +239,11 @@ int main(int argc, char **argv)
     ctp = dispatch_context_alloc(dpp);
 
     if (pthread_create(&tid, NULL, plant_thread, NULL) != EOK) {
-        fprintf(stderr, "plant: cannot start the 1 kHz machine thread\n");
+        fprintf(stderr, "plant: cannot start the machine thread\n");
         return 1;
     }
 
-    printf("plant: actuator at %s, deadman %d ms, 1 kHz model\n",
+    printf("plant: actuator at %s, deadman %d ms, 200 Hz model\n",
            VG_PLANT_PATH, VG_PLANT_DEADMAN_MS);
     fflush(stdout);
 
