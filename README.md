@@ -47,17 +47,24 @@ the interface plots the same numbers as dots on a 0-20 ms axis.
 The gate in CI is the ledger itself: every run must have held its deadline and
 must have produced a stop, so a good average cannot hide a miss.
 
+Four paths are exercised: the planner dies (the kernel's disconnect pulse),
+the planner stalls (the heartbeat deadline), the planner asks for a velocity
+outside the envelope (the envelope rule), and the safety loop itself is killed
+(the watchdog). Each is run with the priority gap and without it, three times.
+
 <!-- ledger:start -->
 | Condition | n | min | median | p95 | max |
 |---|---|---|---|---|---|
-| planner killed, priority isolated | 3 | 2.26 ms | 3.53 ms | 3.75 ms | 3.75 ms |
-| planner killed, no isolation | 3 | 1.88 ms | 2.41 ms | 4.71 ms | 4.71 ms |
-| planner stalled, priority isolated | 3 | 2.91 ms | 7.95 ms | 8.92 ms | 8.92 ms |
-| planner stalled, no isolation | 3 | 5.89 ms | 11.97 ms | 12.95 ms | 12.95 ms |
-| safety loop killed, watchdog only | 3 | 4.01 ms | 4.01 ms | 5.00 ms | 5.00 ms |
-| **all stops** | **15** | **1.88 ms** | **4.01 ms** | **11.97 ms** | **12.95 ms** |
+| planner killed, priority isolated | 3 | 2.70 ms | 2.91 ms | 3.79 ms | 3.79 ms |
+| planner killed, no isolation | 3 | 1.88 ms | 1.90 ms | 4.86 ms | 4.86 ms |
+| planner stalled, priority isolated | 3 | 2.96 ms | 11.91 ms | 13.91 ms | 13.91 ms |
+| planner stalled, no isolation | 3 | 2.85 ms | 2.91 ms | 7.94 ms | 7.94 ms |
+| rogue command, priority isolated | 3 | 3.92 ms | 5.87 ms | 6.98 ms | 6.98 ms |
+| rogue command, no isolation | 3 | 1.90 ms | 2.90 ms | 4.88 ms | 4.88 ms |
+| safety loop killed, watchdog only | 3 | 1.00 ms | 5.00 ms | 5.01 ms | 5.01 ms |
+| **all stops** | **21** | **1.00 ms** | **3.79 ms** | **11.91 ms** | **13.91 ms** |
 
-Build `bc78047`, run `49160434611`: 15 runs of the guest, 15 stops at the actuator, every one of them inside the 20 ms deadline. The same numbers are published as `runs.json` next to the interface.
+Build `abe287a`, run `49172685189`: 21 runs of the guest, 21 stops at the actuator, every one of them inside the 20 ms deadline. The same numbers are published as `runs.json` next to the interface.
 
 <!-- ledger:end -->
 

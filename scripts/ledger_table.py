@@ -15,6 +15,8 @@ COND = [
     ("kill-control", "planner killed, no isolation"),
     ("stall-iso", "planner stalled, priority isolated"),
     ("stall-control", "planner stalled, no isolation"),
+    ("rogue-iso", "rogue command, priority isolated"),
+    ("rogue-control", "rogue command, no isolation"),
     ("watchdog", "safety loop killed, watchdog only"),
 ]
 
