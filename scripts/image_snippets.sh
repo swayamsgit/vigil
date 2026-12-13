@@ -25,22 +25,35 @@ printf '[uid=0 gid=0 perms=0644] /vigil/ui/index.html=%s/ui/index.html\n' "$REPO
 cat > "$SNIP/post_start.custom" <<'EOS'
 echo "=== VIGIL: what landed in the image ==="
 ls -la /system/vigil || echo "no /system/vigil"
-echo "=== VIGIL: isolated run ==="
-cd /system/vigil && ./launch --auto
-echo "VIGIL: isolated exit=$?"
-cat /dev/shmem/vigil-verdict.txt
-echo "=== VIGIL: control run, isolation off ==="
-cd /system/vigil && ./launch --auto --no-isolation
-echo "VIGIL: control exit=$?"
-cat /dev/shmem/vigil-verdict.txt
-echo "=== VIGIL: stalled planner, isolation on ==="
-cd /system/vigil && ./launch --auto --fault stall
-echo "VIGIL: stall isolated exit=$?"
-cat /dev/shmem/vigil-verdict.txt
-echo "=== VIGIL: stalled planner, isolation off ==="
-cd /system/vigil && ./launch --auto --no-isolation --fault stall
-echo "VIGIL: stall control exit=$?"
-cat /dev/shmem/vigil-verdict.txt
+cd /system/vigil || exit 1
+
+# One run of the timeline. The launcher prints one VIGIL-STOP line per stop it
+# saw at the actuator and leaves its verdict in /dev/shmem; both go to the
+# console, which is the only evidence that survives the guest.
+run() {
+    cfg="$1"
+    rep="$2"
+    shift 2
+    echo "VIGIL-RUN-BEGIN cfg=$cfg rep=$rep"
+    ./launch --auto "$@"
+    echo "VIGIL-RUN-END cfg=$cfg rep=$rep exit=$?"
+    cat /dev/shmem/vigil-verdict.txt
+    rm -f /dev/shmem/vigil-verdict.txt
+}
+
+# Three repetitions of every condition, in the same guest, one after another.
+# A single run per condition is a story; three is a spread.
+REPS=3
+r=1
+while [ "$r" -le "$REPS" ]; do
+    run kill-iso      "$r"
+    run kill-control  "$r" --no-isolation
+    run stall-iso     "$r" --fault stall
+    run stall-control "$r" --no-isolation --fault stall
+    run watchdog      "$r" --fault supervisor
+    r=$((r + 1))
+done
+
 echo "=== VIGIL: done ==="
 EOS
 

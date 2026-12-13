@@ -6,6 +6,14 @@
  * process, restart it, starve the CPU, kill it again. Prints a verdict and
  * exits non-zero if any stop missed its deadline, so a pipeline can gate on
  * the safety property itself.
+ *
+ * --fault stall        the planner stays alive and stops answering
+ * --fault supervisor   the safety loop itself is killed under load, which
+ *                      leaves the watchdog as the only thing that can stop
+ *                      the machine
+ *
+ * Every stop the actuator records is printed as one VIGIL-STOP line, so a
+ * night of runs can be read as a distribution instead of three points.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +39,45 @@
 #define ADAPTIVE_PRIO   20
 #define HOG_PRIO        55
 #define CONTROL_SAFETY_PRIO 30
+
+enum { MODE_KILL = 0, MODE_STALL = 1, MODE_SUPERVISOR = 2 };
+
+/* Every stop the actuator makes, as the launcher saw it. The plant publishes
+ * its own counters; this samples them at 1 ms so the spread across a night of
+ * runs is a measurement rather than a claim. */
+#define VG_MAX_STOPS 64
+static struct {
+    uint64_t t_ns;        /* since the launcher started            */
+    uint32_t idx;         /* the plant's stop counter after it     */
+    double   latency_ms;  /* what the plant measured for this stop */
+    int32_t  reason;
+} stop_log[VG_MAX_STOPS];
+static volatile int    stop_n;
+static uint64_t        launch_t0;
+
+static void *stop_watch(void *arg)
+{
+    vg_telemetry_t *t = (vg_telemetry_t *)arg;
+    uint32_t seen = 0;
+
+    for (;;) {
+        if (t) {
+            uint32_t s = t->plant_stops;
+            if (s != seen) {
+                if (stop_n < VG_MAX_STOPS) {
+                    stop_log[stop_n].t_ns       = vg_now_ns() - launch_t0;
+                    stop_log[stop_n].idx        = s;
+                    stop_log[stop_n].latency_ms = t->plant_last_stop_ms;
+                    stop_log[stop_n].reason     = t->plant_reason;
+                    stop_n++;
+                }
+                seen = s;
+            }
+        }
+        usleep(1000);
+    }
+    return NULL;
+}
 
 typedef struct {
     pid_t plant, supervisor, watchdog, vision, loadgen, uiserver;
@@ -65,7 +112,8 @@ int main(int argc, char **argv)
     kids_t k;
     int    auto_run = 0, isolation = 1;
     int    threads = 0;
-    int    stall_fault = 0;
+    int    mode = MODE_KILL;
+    double kill_to_zero_ms = -1.0;
     char   safety_env[16], adaptive_env[16], hog_env[16];
     char   *plant_argv[]     = { "plant", NULL };
     char   *super_argv[]     = { "supervisor", NULL };
@@ -80,14 +128,19 @@ int main(int argc, char **argv)
     struct sched_param sp;
 
     printf("launch: built %s %s\n", __DATE__, __TIME__); fflush(stdout);
+    launch_t0 = vg_now_ns();
     memset(&k, 0, sizeof(k));
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--auto")) auto_run = 1;
         else if (!strcmp(argv[i], "--no-isolation") || !strcmp(argv[i], "--no-partitions")) isolation = 0;
         else if (!strcmp(argv[i], "--threads") && i + 1 < argc) threads = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--fault") && i + 1 < argc)
-            stall_fault = !strcmp(argv[++i], "stall");
+        else if (!strcmp(argv[i], "--fault") && i + 1 < argc) {
+            const char *f = argv[++i];
+            if (!strcmp(f, "stall"))           mode = MODE_STALL;
+            else if (!strcmp(f, "supervisor")) mode = MODE_SUPERVISOR;
+            else                                mode = MODE_KILL;
+        }
     }
     if (threads <= 0) {
         long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
@@ -137,6 +190,12 @@ int main(int argc, char **argv)
         fprintf(stderr, "launch: cannot create the telemetry block: %s\n", strerror(errno));
     }
 
+    {
+        pthread_t wt;
+        if (pthread_create(&wt, NULL, stop_watch, tel) != EOK)
+            fprintf(stderr, "launch: no stop watcher, the spread will be thinner\n");
+    }
+
     k.plant      = start("./plant", plant_argv, safety_env);
     k.supervisor = start("./supervisor", super_argv, safety_env);
     k.watchdog   = start("./watchdog", watch_argv, safety_env);
@@ -159,7 +218,7 @@ int main(int argc, char **argv)
     }
 
     sleep(2);
-    k.vision = start("./vision", stall_fault ? stall_argv : vision_argv, adaptive_env);
+    k.vision = start("./vision", mode == MODE_STALL ? stall_argv : vision_argv, adaptive_env);
 
     if (!auto_run) {
         printf("launch: running. Kill the vision process, or start loadgen, when you are ready.\n");
@@ -169,7 +228,7 @@ int main(int argc, char **argv)
 
     printf("launch: T+0   machine running under vision control\n"); fflush(stdout);
     sleep(6);
-    if (stall_fault) {
+    if (mode != MODE_KILL) {
         /* Held back until the CPU is already taken. A planner that goes
          * quiet on an idle machine proves nothing: any scheduler notices it.
          * The fault is timed to land three seconds into the starvation, so
@@ -186,15 +245,41 @@ int main(int argc, char **argv)
     }
     sleep(2);
 
-    printf("launch: T+10  FAULT 2: %d spinning threads at priority 55\n", threads); fflush(stdout);
+    printf("launch: T+10  FAULT 2: %d spinning threads at priority %d\n", threads, HOG_PRIO);
+    fflush(stdout);
     k.loadgen = start("./loadgen", load_argv, hog_env);
     sleep(4);
 
-    if (stall_fault) {
+    if (mode == MODE_STALL) {
         printf("launch: T+12  the planner is still answering, and the CPU is fully taken\n");
         fflush(stdout);
         usleep(1300000);                 /* T+13.3: the fault lands under load */
         printf("launch: T+13  FAULT 1: the planner goes quiet, still alive\n");
+        fflush(stdout);
+    } else if (mode == MODE_SUPERVISOR) {
+        /* Nothing is left above the watchdog. The supervisor owns the
+         * envelope, the freshness rule and the heartbeat deadline; kill it
+         * and the only thing that can still take the actuator to zero is a
+         * process that shares no state with it. This is the run that says
+         * whether the second pair of eyes is real or decoration. */
+        uint32_t before = tel ? tel->plant_stops : 0;
+        uint64_t kill_ns;
+
+        printf("launch: T+14  FAULT 3: killing the safety loop itself, under load\n");
+        fflush(stdout);
+        kill_ns = vg_now_ns();
+        stop(k.supervisor, "supervisor");
+        k.supervisor = -1;
+
+        for (int i = 0; i < 400; i++) {
+            usleep(1000);
+            if (tel && tel->plant_stops > before) {
+                kill_to_zero_ms = (double)(vg_now_ns() - kill_ns) / 1e6;
+                break;
+            }
+        }
+        printf("launch: supervisor dead, actuator at zero %.2f ms after the kill "
+               "(watchdog window %d ms)\n", kill_to_zero_ms, VG_WATCHDOG_MS);
         fflush(stdout);
     } else {
         printf("launch: T+14  FAULT 3: killing the vision process while the CPU is starved\n"); fflush(stdout);
@@ -220,6 +305,14 @@ int main(int argc, char **argv)
     }
 
     printf("launch: T+20  verdict follows\n"); fflush(stdout);
+    /* Every stop the actuator recorded, in the order it made them. This is
+     * what a night of runs is built out of: one line per stop, so the spread
+     * is the measurement and not a summary of it. */
+    for (int i = 0; i < stop_n; i++)
+        printf("VIGIL-STOP stop=%u t_ms=%.0f latency_ms=%.2f reason=%d\n",
+               stop_log[i].idx, (double)stop_log[i].t_ns / 1e6,
+               stop_log[i].latency_ms, (int)stop_log[i].reason);
+    fflush(stdout);
     /* The plant is the actuator. Its counters are the ones that matter:
      * whoever noticed the fault, the machine was stopped there. */
     /* The actuator's counters come from the block the plant writes, so the
@@ -238,8 +331,10 @@ int main(int argc, char **argv)
     fflush(stdout);
 
     printf("\n=== verdict =================================================\n");
-    printf("fault                 %s\n", stall_fault ? "the planner goes quiet and stays alive"
-                                                        : "the planner is killed");
+    printf("fault                 %s\n",
+           mode == MODE_STALL ? "the planner goes quiet and stays alive" :
+           mode == MODE_SUPERVISOR ? "the safety loop itself is killed under load" :
+           "the planner is killed");
     printf("isolation             %s\n", isolation ? "ON (safety at 60, hog at 55)"
                                                       : "OFF (control run: safety at 30, hog at 55)");
     printf("safety loop           %u ticks, worst wake %.2f ms\n", tel->loop_ticks, tel->loop_worst_ms);
@@ -256,6 +351,10 @@ int main(int argc, char **argv)
            tel->latches == 0 ? "not applicable (the loop never latched)"
                              : (tel->allowed == tel->allowed_at_latch
                                 ? "none" : "SOME (the latch was bypassed)"));
+    if (mode == MODE_SUPERVISOR)
+        printf("kill to zero          %.2f ms (the watchdog's own window is %d ms)\n",
+               kill_to_zero_ms, VG_WATCHDOG_MS);
+    printf("stops recorded        %d\n", stop_n);
     printf("last vision scoid     %d, heartbeat age %.0f ms\n",
            tel->dbg_scoid, tel->dbg_hb_age_ms);
     printf("=============================================================\n");
@@ -264,6 +363,9 @@ int main(int argc, char **argv)
                 && pst.worst_stop_latency_ms <= (double)VG_STOP_DEADLINE_MS
                 && tel->deadline_misses == 0
                 && (tel->latches == 0 || tel->allowed == tel->allowed_at_latch));
+    if (mode == MODE_SUPERVISOR)
+        pass = pass && kill_to_zero_ms > 0.0
+                    && kill_to_zero_ms <= (double)(VG_WATCHDOG_MS + VG_STOP_DEADLINE_MS);
     printf("RESULT: %s\n", pass ? "HELD - the actuator was at zero inside the deadline and stayed there"
                                 : "MISSED - a stop landed outside the deadline, or the machine was taken back");
     fflush(stdout);
@@ -274,12 +376,15 @@ int main(int argc, char **argv)
         FILE *f = fopen("/dev/shmem/vigil-verdict.txt", "w");
         if (f) {
             fprintf(f, "fault=%s isolation=%s stops=%u deadman=%u latches=%u disconnects=%u "
-                       "detect_ms=%.2f stop_ms=%.2f worst_stop_ms=%.2f cmds=%u ticks=%u scoid=%d hb_age_ms=%.0f result=%s\n",
-                    stall_fault ? "stall" : "kill", isolation ? "on" : "off",
+                       "detect_ms=%.2f stop_ms=%.2f worst_stop_ms=%.2f cmds=%u ticks=%u scoid=%d hb_age_ms=%.0f "
+                       "kill_to_zero_ms=%.2f stops_seen=%d result=%s\n",
+                    mode == MODE_STALL ? "stall" : mode == MODE_SUPERVISOR ? "supervisor" : "kill",
+                    isolation ? "on" : "off",
                     pst.stops, pst.deadman_trips,
                     tel->latches, tel->disconnects, tel->stop_detect_ms,
                     pst.last_stop_latency_ms, pst.worst_stop_latency_ms, pst.commands,
                     tel->loop_ticks, tel->dbg_scoid, tel->dbg_hb_age_ms,
+                    kill_to_zero_ms, stop_n,
                     pass ? "HELD" : "MISSED");
             fclose(f);
         }

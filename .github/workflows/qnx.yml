@@ -170,7 +170,7 @@ jobs:
           # the same /telemetry.json the page reads, so the replay is a
           # recording of the run and not a picture of one.
           (
-            for n in $(seq 1 1200); do
+            for n in $(seq 1 2400); do
               s=$(curl -s --max-time 1 http://127.0.0.1:18080/telemetry.json 2>/dev/null) || true
               if [ -n "$s" ]; then printf '%s\n' "$s" >> "$RUNNER_TEMP/frames.ndjson"; fi
               sleep 0.25
@@ -216,8 +216,8 @@ jobs:
             echo "no live window: the tunnel did not come up"
           fi
 
-          # Two runs of the timeline, about 25 s each, plus boot time.
-          for i in $(seq 1 45); do
+          # Fifteen runs of the timeline, about 22 s each, plus boot time.
+          for i in $(seq 1 150); do
             if grep -q "VIGIL: done" "$RUNNER_TEMP/serial.log" 2>/dev/null; then
               echo "the guest finished its timeline after $((i * 10))s"
               break
@@ -257,6 +257,7 @@ jobs:
             ${{ runner.temp }}/control.log
             ${{ runner.temp }}/interface.png
             ${{ runner.temp }}/frames.ndjson
+            ${{ runner.temp }}/runs-gate.json
             ${{ github.workspace }}/ui/capture.json
           if-no-files-found: warn
 
@@ -264,20 +265,14 @@ jobs:
         run: |
           LOG="$RUNNER_TEMP/serial.log"
           test -s "$LOG" || { echo "no guest console was captured"; exit 1; }
-          if grep -qE "RESULT: HELD|result=HELD" "$LOG"; then
-            verdict="the safety loop held its deadline inside the guest"
-            rc=0
-          else
-            verdict="the isolated run did not hold its deadline"
-            rc=1
-          fi
-          # Printed last on purpose: the log viewer only shows the tail, and
+          # Printed first on purpose: the log viewer only shows the tail, and
           # these are the lines that explain the result.
           echo "---- digest (last lines first) ----"
-          grep -nE "built |supervisor:|launch: |plant: |plant\[|isolation=|RESULT:|VIGIL: |latches|decision to zero|commands after" "$LOG" | tail -80 || true
-          echo "---- verdict ----"
-          echo "$verdict"
-          exit $rc
+          grep -nE "VIGIL-RUN-BEGIN|VIGIL-STOP|VIGIL-RUN-END|RESULT:|VIGIL: " "$LOG" | tail -60 || true
+          echo "---- every run, every stop ----"
+          # The gate is the ledger itself: every run must have held, and every
+          # run must have produced a stop. A good average cannot hide a miss.
+          python3 scripts/runs.py "$LOG" "$RUNNER_TEMP/runs-gate.json" --expect 15
 
       - name: Put the guest console in the run summary
         if: always()
@@ -304,6 +299,20 @@ jobs:
             echo "capture: $(jq '.frames | length' ui/capture.json) frames"
           else
             echo "capture: none, the page will have nothing to play"
+          fi
+          # The ledger the interface plots: every run, every stop, the spread.
+          python3 scripts/runs.py "$RUNNER_TEMP/serial.log" site/runs.json || \
+            echo "no ledger this run; the page will fall back to the recording"
+          if [ -s site/runs.json ]; then
+            {
+              echo "### Vigil, every stop this build made"
+              echo '```'
+              jq -r '"runs \(.summary.runs), stops \(.summary.stops), worst \(.summary.worst_ms) ms of a \(.deadline_ms) ms deadline",
+                     (.summary.by_cfg | to_entries[] |
+                       "  \(.key)  n=\(.value.n)  median \(.value.median_ms)  p95 \(.value.p95_ms)  max \(.value.max_ms)")' \
+                site/runs.json
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload the replay site
