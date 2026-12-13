@@ -12,9 +12,11 @@ A plan, not a recording. No video has been captured or edited.
 | 0:55 | Restart vision | The arm moves again |
 | 1:05 | `loadgen --threads 4` | The storm thickens, load reads 100%, the loop keeps ticking |
 | 1:25 | The planner goes quiet, starved | Still held. `13.91 ms` against a 20 ms deadline, with the arm frozen at 0.62 m/s. This is the whole entry in one shot. |
-| 1:45 | Same faults, priority gap removed | The stop still lands inside the deadline: `10.84 ms`. Say that plainly. Do not imply the deadline breaks, because on this guest it does not. |
-| 2:10 | The code, 15 seconds | `SCHED_FIFO` at 60, the disconnect pulse, the heartbeat deadline |
-| 2:30 | Close | "The scheduler is what makes the check survive a starved CPU." |
+| 1:45 | Same faults, priority gap removed | The stop still lands inside the deadline. Say that plainly. Do not imply the deadline breaks, because on this guest it does not. |
+| 2:00 | Kill the safety loop itself | The supervisor dies; the watchdog is the only thing left and the actuator still reaches zero. This is the second pair of authority, proven rather than asserted. |
+| 2:15 | The ledger | Every stop from every run as a dot against the 20 ms deadline, drawn from `runs.json`. Point at the spread, not at one number. |
+| 2:25 | The code, 15 seconds | `SCHED_FIFO` at 60, the disconnect pulse, the heartbeat deadline |
+| 2:45 | Close | "The scheduler is what makes the check survive a starved CPU." |
 
 ## Recording notes
 

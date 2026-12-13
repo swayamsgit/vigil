@@ -84,10 +84,15 @@ previous wake, so a late wake is not averaged away.
 | Fault | What it proves |
 |---|---|
 | `kill -9 vision` | the kernel's disconnect pulse notices a dead client immediately |
-| `--stall` | a heartbeat deadline notices a planner that is alive but useless |
+| `--fault stall` | a heartbeat deadline notices a planner that is alive but useless |
+| `--fault supervisor` | kill the safety loop under load and the watchdog still takes the actuator to zero, from a process that shares no state with it |
 | `--rogue` | the envelope is enforced on the command, not on the intent |
 | loadgen | the safety loop meets its deadline with four threads above it holding the CPU |
 | `--no-isolation` | the same faults with the priority gap removed, for comparison |
+
+The guest runs five conditions three times each and prints one `VIGIL-STOP` line
+per stop. `scripts/runs.py` collects them into `runs.json`, and the CI gate
+fails the build if any run missed its deadline or produced no stop at all.
 
 The stalled-planner fault lands at T+13.3, three seconds after the starvation
 starts, and the machine is held there for six seconds. A planner that goes quiet

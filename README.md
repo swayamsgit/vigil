@@ -38,17 +38,23 @@ with three missed beats to a stop, stop deadline `20 ms`.
 
 ## What was actually measured
 
-Two runs, four stops each, machine moving at 0.5 to 0.8 m/s when the decision
-landed, CPU at 100% for every stop that happened under load.
+Five conditions, three repetitions each, one guest, one boot. The launcher
+prints one `VIGIL-STOP` line for every stop it saw at the actuator, and
+`scripts/runs.py` turns that console into `runs.json`: every run, every stop,
+and the spread per condition. The table below is generated from that file, and
+the interface plots the same numbers as dots on a 0-20 ms axis.
 
-| Fault | Priority isolated | Not isolated |
-|---|---|---|
-| Vision process killed | 2.44 / 3.37 ms | 4.57 / 4.58 ms |
-| Planner goes quiet under load | 7.12 / 13.91 ms | 6.88 / 10.84 ms |
+The gate in CI is the ledger itself: every run must have held its deadline and
+must have produced a stop, so a good average cannot hide a miss.
 
-Every stop landed inside the 20 ms deadline. The worst single stop recorded in
-any run is 14.80 ms. The isolated and unisolated numbers change order between
-runs, so the difference between them here is noise.
+<!-- ledger:start -->
+(the table is written by scripts/runs.py output, see runs.json)
+<!-- ledger:end -->
+
+The isolated and unisolated numbers change order between runs, so the
+difference between the two conditions on this guest is noise. What the
+isolation buys is the guarantee, not a better median, and the control run is
+published next to it rather than behind it.
 
 The starvation load is four threads at priority 55 that hold the CPU in short
 bursts and yield for 100 microseconds between them. They have to yield, or the
@@ -93,9 +99,11 @@ make
 
 ```sh
 cd /vigil
-./launch --auto          # the fault timeline, exits non-zero if a deadline misses
-./launch --auto --no-partitions   # the control run: same faults, no partitions
-./launch                 # interactive: kill things yourself
+./launch --auto                    # the fault timeline, exits non-zero on a miss
+./launch --auto --no-isolation      # the control run: same faults, no priority gap
+./launch --auto --fault stall       # the planner stays alive and stops answering
+./launch --auto --fault supervisor  # kill the safety loop; only the watchdog is left
+./launch                            # interactive: kill things yourself
 ```
 
 Interactive faults:
@@ -125,9 +133,11 @@ deadline misses       0
 RESULT: HELD - every stop landed inside the deadline
 ```
 
-The pipeline in `.github/workflows/qnx.yml` runs exactly that, twice: once with
-partitions and once without. The partitioned run must pass; the control run is
-kept in the artefacts to show what the same faults do without the partition.
+The pipeline in `.github/workflows/qnx.yml` boots one guest and runs the whole
+matrix inside it: the planner killed and the planner stalled, each with the
+priority gap and without it, plus one run where the safety loop itself is
+killed so that only the watchdog is left. Fifteen runs, about six minutes of
+guest time. Every one of them must hold its deadline for the build to pass.
 
 ## Layout
 

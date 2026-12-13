@@ -1,34 +1,199 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vigil</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Vigil · a safety loop on QNX 8.0</title>
 <style>
-  html,body{margin:0;height:100%;background:#000;overflow:hidden}
-  canvas{display:block;width:100%;height:100%}
-  .ro{position:fixed;font:12px ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-      letter-spacing:.26em;text-transform:uppercase;color:#5f7383;user-select:none}
-  #t{left:48px;top:40px}
-  #t b{display:block;font-size:26px;letter-spacing:.52em;color:#f2f8ff;font-weight:400}
-  #t span{display:block;margin-top:12px;letter-spacing:.3em;color:#4e6273}
-  #v{right:48px;top:40px;text-align:right}
-  #v b{display:block;font-size:22px;letter-spacing:.4em;color:#fff;font-weight:400}
-  #v span{display:block;margin-top:12px;color:#4e6273}
-  #s{left:48px;bottom:40px;line-height:2.3}
-  #s em{color:#eef6ff;font-style:normal;letter-spacing:.1em}
+  :root{
+    --ink:#eef6ff; --dim:#6a7f90; --dim2:#3b4a56; --rule:rgba(126,166,196,.20);
+    --panel:rgba(4,8,12,.72); --accent:#cfe4f6; --warn:#ffcf7a; --dead:#ff6b6b;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#000;color:var(--ink);overflow:hidden;
+    font:12px/1.45 ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+  .lbl{font-size:9.5px;letter-spacing:.26em;text-transform:uppercase;color:var(--dim)}
+  .num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+  .ro{position:fixed;user-select:none;-webkit-user-select:none}
+
+  /* ---- masthead --------------------------------------------------- */
+  #mast{left:34px;top:30px;pointer-events:none}
+  #mast h1{margin:0;font-size:27px;font-weight:400;letter-spacing:.52em;line-height:1}
+  #mast .sub{margin-top:11px;color:var(--dim);letter-spacing:.22em;font-size:10px;text-transform:uppercase}
+  #mast .build{margin-top:7px;color:var(--dim2);letter-spacing:.14em;font-size:9.5px}
+
+  /* ---- status ----------------------------------------------------- */
+  #stat{right:34px;top:30px;text-align:right;pointer-events:none;max-width:46vw}
+  #stat .word{font-size:23px;letter-spacing:.4em;line-height:1}
+  #stat .word.live{color:var(--ink)}
+  #stat .word.frozen{color:var(--warn)}
+  #stat .sub{margin-top:11px;color:var(--dim);letter-spacing:.16em;font-size:10px}
+  #stat .sub b{color:var(--accent);font-weight:400}
+
+  /* ---- panels ----------------------------------------------------- */
+  .panel{position:fixed;background:var(--panel);border-top:1px solid var(--rule);
+    padding:11px 13px 12px;opacity:0;transform:translateY(7px);will-change:opacity,transform}
+  .panel h2{margin:0 0 8px;font-size:9.5px;font-weight:400;letter-spacing:.26em;
+    text-transform:uppercase;color:var(--dim);display:flex;justify-content:space-between;gap:12px}
+  .panel h2 i{font-style:normal;color:var(--dim2);letter-spacing:.12em}
+
+  /* the box: eight programs, their priority, their state */
+  #box{left:34px;top:150px;width:292px}
+  #box .row{display:grid;grid-template-columns:78px 26px 1fr;gap:9px;padding:2.5px 0;
+    align-items:baseline;color:#b9cddc}
+  #box .row .p{color:var(--dim2);text-align:right;letter-spacing:.08em}
+  #box .row .s{letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #box .row.gone .s{color:#7d4a4a}
+  #box .row.warn .s{color:var(--warn)}
+  #box .row.quiet .s{color:var(--dim)}
+
+  /* decisions: the loop's own event ring, newest first */
+  #dec{right:34px;top:150px;width:290px}
+  #dec .ev{display:grid;grid-template-columns:52px 1fr auto;gap:8px;padding:2.5px 0;
+    color:#b9cddc;opacity:0;transform:translateX(6px);transition:opacity .35s,transform .35s}
+  #dec .ev.in{opacity:1;transform:none}
+  #dec .ev .k{letter-spacing:.1em;color:var(--dim)}
+  #dec .ev.allow .k{color:#79a9c9}
+  #dec .ev.deny .k{color:var(--warn)}
+  #dec .ev.stop .k{color:#fff}
+  #dec .ev .v{color:var(--dim2);text-align:right}
+  #dec .none{color:var(--dim2);letter-spacing:.1em}
+
+  /* the ledger: every stop this build made */
+  #led{left:34px;right:34px;bottom:26px;padding-bottom:8px}
+  #led .head{display:flex;justify-content:space-between;align-items:baseline;gap:14px}
+  #led .rows{margin-top:9px}
+  #led .lr{display:grid;grid-template-columns:186px 1fr 186px;gap:14px;align-items:center;
+    padding:4px 0;border-top:1px solid rgba(126,166,196,.07)}
+  #led .lr:first-child{border-top:0}
+  #led .name{letter-spacing:.14em;font-size:10px;color:#c6d8e6;text-transform:uppercase;white-space:nowrap}
+  #led .name em{font-style:normal;color:var(--dim2);letter-spacing:.08em;text-transform:none;margin-left:7px}
+  #led .track{position:relative;height:16px}
+  #led .tick{position:absolute;top:0;bottom:0;width:1px;background:rgba(126,166,196,.13)}
+  #led .deadline{position:absolute;top:-3px;bottom:-3px;width:1px;background:rgba(255,107,107,.55)}
+  #led .dot{position:absolute;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;
+    background:#8fc4e8;cursor:pointer;transition:transform .12s,background .2s,box-shadow .2s}
+  #led .dot.ctrl{background:transparent;border:1px solid #5f8fae}
+  #led .dot:hover{transform:scale(1.9);background:#fff;box-shadow:0 0 10px rgba(180,220,255,.7)}
+  #led .play{position:absolute;top:-4px;bottom:-4px;width:1px;background:#fff;opacity:0;
+    transition:opacity .2s,left .18s ease}
+  #led .stats{color:var(--dim);letter-spacing:.08em;text-align:right;font-size:10px;white-space:nowrap}
+  #led .stats b{color:var(--accent);font-weight:400}
+  #led .axis{margin-top:6px;color:var(--dim2);letter-spacing:.14em;font-size:9px;
+    display:grid;grid-template-columns:186px 1fr 186px;gap:14px}
+  #led .axis .sc{display:flex;justify-content:space-between}
+
+  /* transport */
+  .headright{display:flex;align-items:center;gap:18px}
+  #trans{display:flex;gap:0;border:1px solid var(--rule);opacity:0}
+  #trans button{all:unset;cursor:pointer;padding:5px 10px;color:#9fb6c8;letter-spacing:.16em;
+    font-size:10px;text-transform:uppercase;border-right:1px solid var(--rule);
+    transition:color .15s,background .15s}
+  #trans button:last-child{border-right:0}
+  #trans button:hover{color:#fff;background:rgba(120,170,210,.10)}
+  #trans button:focus-visible{outline:1px solid #8fc4e8;outline-offset:-1px}
+  #trans .k{color:var(--dim2);margin-left:6px}
+
+  #tip{position:fixed;pointer-events:none;background:#0b1219;border:1px solid var(--rule);
+    padding:5px 8px;font-size:10px;letter-spacing:.06em;color:#cfe0ee;opacity:0;
+    transition:opacity .12s;z-index:9;white-space:nowrap}
+  #tip.on{opacity:1}
+
+  body.frozen #stat .sub{color:var(--warn)}
+
+  @media (max-width:1180px){
+    #box{display:none}
+    #dec{width:250px;right:20px;top:136px}
+    #mast{left:22px;top:22px} #stat{right:22px;top:22px}
+    #led{left:22px;right:22px;bottom:20px}
+    #led .lr,#led .axis{grid-template-columns:150px 1fr 150px;gap:11px}
+    #led .name{font-size:9px}
+  }
+  @media (max-width:720px){
+    #mast{left:14px;right:14px;top:16px}
+    #mast h1{font-size:18px;letter-spacing:.34em}
+    #mast .sub{font-size:8px;letter-spacing:.13em;margin-top:8px}
+    #mast .build{font-size:8px;letter-spacing:.08em;margin-top:5px}
+    #stat{left:14px;right:14px;top:106px;text-align:left;max-width:none}
+    #stat .word{font-size:13px;letter-spacing:.26em}
+    #stat .sub{font-size:8.5px;margin-top:5px;letter-spacing:.08em}
+    #dec{display:none}
+    #led{left:0;right:0;bottom:0;padding:10px 14px 13px}
+    #led .head{flex-direction:column;align-items:flex-start;gap:9px}
+    #led .headright{width:100%;flex-wrap:wrap;gap:8px}
+    #led .headright .stats{flex:1 1 100%}
+    #trans{width:100%;justify-content:space-between}
+    #led .stats{font-size:8.5px;letter-spacing:.05em;text-align:left}
+    #trans button{padding:6px 9px;font-size:8.5px;letter-spacing:.1em}
+    #trans .k{display:none}
+    #led .rows{margin-top:7px}
+    #led .lr{grid-template-columns:1fr auto;grid-template-areas:"name stats" "track track";
+      gap:1px 10px;padding:6px 0}
+    #led .name{grid-area:name;font-size:8.5px;letter-spacing:.1em}
+    #led .name em{display:none}
+    #led .stats{grid-area:stats;font-size:8.5px}
+    #led .track{grid-area:track;height:14px;margin-top:5px}
+    #led .axis{display:none}
+  }
 </style></head>
-<body><canvas id="c"></canvas>
-<div class="ro" id="t"><b>VIGIL</b><span id="sub">servo cycle 10 ms · stop deadline 20 ms</span></div>
-<div class="ro" id="v"><b id="vb">TRACKING</b><span id="vs">every servo cycle inside the deadline</span></div>
-<div class="ro" id="s"><div>stop <em id="lat">–</em> · worst <em id="wl">–</em> · cycles <em id="bt">–</em> · arm at <em id="at">–</em></div></div>
+<body>
+<canvas id="c"></canvas>
+
+<div class="ro" id="mast">
+  <h1>VIGIL</h1>
+  <div class="sub">QNX 8.0 · safety loop 100 Hz · stop deadline 20 ms</div>
+  <div class="build" id="build">reading the machine…</div>
+</div>
+
+<div class="ro" id="stat">
+  <div class="word" id="word">CONNECTING</div>
+  <div class="sub" id="subline">waiting for the first frame</div>
+  <div class="sub" id="stopline"></div>
+</div>
+
+<div class="panel ro" id="box">
+  <h2><span>the box</span><i>priorities as launched</i></h2>
+  <div id="boxrows"></div>
+</div>
+
+<div class="panel ro" id="dec">
+  <h2><span>decisions</span><i id="decsub">allows folded</i></h2>
+  <div id="decrows"><div class="none">nothing yet</div></div>
+</div>
+
+<div class="panel ro" id="led">
+  <div class="head">
+    <h2 style="margin:0"><span>every stop this build made</span></h2>
+    <div class="headright">
+      <div class="stats" id="ledsub">reading the ledger…</div>
+      <div id="trans">
+        <button id="tplay" title="play / pause">pause<span class="k">space</span></button>
+        <button id="tprev" title="previous stop">prev<span class="k">←</span></button>
+        <button id="tnext" title="next stop">next<span class="k">→</span></button>
+        <button id="tnextrun" title="next run">next run<span class="k">↓</span></button>
+      </div>
+    </div>
+  </div>
+  <div class="rows" id="ledrows"></div>
+  <div class="axis"><div></div><div class="sc" id="axis"><span>0</span><span>5</span><span>10</span><span>15</span><span>20 ms · deadline</span></div><div style="text-align:right">n · median · max</div></div>
+</div>
+
+<div id="tip"></div>
+
 <script>
+/* ------------------------------------------------------------------ *
+ * Vigil interface.
+ *
+ * One page, two sources, no invented numbers:
+ *   replay  capture.json - the guest's own /telemetry.json, recorded
+ *           while the fault timeline ran. Every stop on this page was
+ *           made by the actuator in that guest.
+ *   live    /telemetry.json - the same endpoint, read as it is written.
+ * ------------------------------------------------------------------ */
 var P = new URLSearchParams(location.search);
-var VARIANT = P.get('variant') || 'r1';
-var CAP = P.get('capture');
-var AT = P.get('at');
-var CFG;
-if (VARIANT === 'r2')      CFG = { link:5.0, glow:0.55, env:1.00, shells:13, w:2.6, storm:0.26 };
-else if (VARIANT === 'r3') CFG = { link:3.4, glow:0.30, env:0.34, shells:22, w:2.0, storm:0.34 };
-else                       CFG = { link:7.0, glow:0.85, env:0.70, shells:18, w:2.6, storm:0.95 };
+var CAPURL  = P.get('capture');
+var RUNSURL = P.get('runs');
+var WANT_AT = P.get('at');
 
 var cv = document.getElementById('c'), ctx = cv.getContext('2d');
 var W=0,H=0,DPR=1,M=0;
@@ -41,32 +206,27 @@ function resize(){
 }
 window.addEventListener('resize', resize); resize();
 
-var T = { ticks:0, stops:0, misses:0, lat:0, wl:0, deadline:20, hog:0, vision:0, iso:0, pos:0 };
-function apply(j){
-  if (!j) return;
-  if (j.loop)      { T.ticks = j.loop.ticks||0; }
-  if (j.decisions) { T.stops = j.decisions.stops||0; T.misses = j.decisions.deadline_misses||0; }
-  if (j.stop)      { T.lat = j.stop.last_ms||0; T.wl = j.stop.worst_ms||0; T.deadline = j.stop.deadline_ms||20; }
-  if (j.adaptive)  { T.hog = j.adaptive.hog_cpu_pct||0; T.vision = j.adaptive.vision_state||0; }
-  if (j.isolation) { T.iso = j.isolation.active||0; }
-  if (j.machine)   { T.pos = j.machine.position||0; }
-}
+var CFG = { link:7.0, glow:0.85, env:0.70, shells:18, w:2.6, storm:0.95 };
 
-/* A monotone cubic through the recorded positions.
- *
- * The guest records four samples a second, and a linear join makes the joints
- * visibly change direction at every sample. This is a Fritsch-Carlson
- * monotone Hermite: it passes through every sample, never overshoots, and has
- * no corner at a sample. The stop is taken from the sample itself, not from
- * the interpolated curve, so the last motion is smooth and the death exact.
- */
-var SPL = null, SEGS = [], SEG = null, STOP_V = 0;
-function buildSpline(frames){
-  var xs = [], ys = [], d = [], m = [], n = frames.length, i;
-  for (i=0;i<n;i++){
-    xs.push(frames[i].t);
-    ys.push(((frames[i].data.machine||{}).position)||0);
-  }
+/* ---- the state the page draws ------------------------------------- */
+var S = {
+  mode:'boot',            // boot | replay | live
+  frames:null, runs:[], stops:[],
+  t:0, tEnd:0, playing:true, last:0,
+  run:null, frame:null,
+  pos:0, vel:0, frozen:false, sinceStop:-1, hit:0, settle:0,
+  tickRate:100, lastTicks:-1, clock:0,
+  evSeen:{}, evList:[], stopIndex:-1
+};
+
+var REASON = {0:'none',1:'planner died',2:'heartbeat lost',3:'envelope',4:'stale command',
+              5:'unauthorised',6:'deadman',7:'watchdog',8:'operator'};
+
+/* ---- monotone cubic, per run: the guest samples at 4 Hz and a linear
+   join makes the joints change direction at every sample --------------- */
+function spline(xs, ys){
+  var n = xs.length, d = [], m = [], i;
+  if (n < 2) return {xs:xs, ys:ys, m:[0], n:n};
   for (i=0;i<n-1;i++){ var h = xs[i+1]-xs[i]; d.push(h>0 ? (ys[i+1]-ys[i])/h : 0); }
   for (i=0;i<n;i++){
     if (i===0) m.push(d[0]||0);
@@ -78,105 +238,150 @@ function buildSpline(frames){
     var a = m[i]/d[i], b = m[i+1]/d[i], q = a*a+b*b;
     if (q > 9){ var tau = 3/Math.sqrt(q); m[i] = tau*a*d[i]; m[i+1] = tau*b*d[i]; }
   }
-  SPL = { xs: xs, ys: ys, m: m, n: n };
-
-  /* The recording holds four runs and each one starts a fresh machine, so a
-     stop is an episode with a beginning and an end rather than a moment. The
-     pose inside an episode is the sample the stop landed on, and the speed is
-     the velocity the driver was holding when the decision arrived. */
-  SEGS = [];
-  var cur = null;
-  for (i=0;i<n;i++){
-    var st = ((frames[i].data.decisions||{}).stops)||0;
-    if (st > 0 && !cur){
-      var mv = (i>0 ? ((frames[i-1].data.machine)||{}) : {});
-      var v = Math.abs(mv.applied_velocity||0);
-      if (!v && i>0 && xs[i] > xs[i-1]) v = Math.abs(ys[i]-ys[i-1])/(xs[i]-xs[i-1]);
-      cur = { s: xs[i], e: xs[n-1], pos: ys[i], v: v };
-      SEGS.push(cur);
-    } else if (st === 0 && cur){ cur.e = xs[i]; cur = null; }
-  }
+  return {xs:xs, ys:ys, m:m, n:n};
 }
-function segAt(tq){
-  for (var i=0;i<SEGS.length;i++) if (tq >= SEGS[i].s && tq < SEGS[i].e) return SEGS[i];
-  return null;
-}
-/* one sweep of the rail, from the far stop to the near one */
-function angOf(p){ var u = Math.max(0, Math.min(1, (p+2.4)/4.8)); return -1.60 + u*1.45; }
-function posAt(tq, seg){
-  if (!SPL || SPL.n < 2) return 0;
-  if (seg && tq > seg.s) tq = seg.s;
-  var xs = SPL.xs, ys = SPL.ys, m = SPL.m, n = SPL.n;
-  if (tq <= xs[0]) return ys[0];
-  if (tq >= xs[n-1]) return ys[n-1];
-  var i = 0; while (i+1 < n && xs[i+1] <= tq) i++;
+function splineAt(sp, x){
+  var xs = sp.xs, ys = sp.ys, m = sp.m, n = sp.n;
+  if (n < 2) return ys[0]||0;
+  if (x <= xs[0]) return ys[0];
+  if (x >= xs[n-1]) return ys[n-1];
+  var i = 0; while (i+1 < n && xs[i+1] <= x) i++;
   var h = xs[i+1]-xs[i]; if (h <= 0) return ys[i];
-  var u = (tq-xs[i])/h, u2=u*u, u3=u2*u;
+  var u = (x-xs[i])/h, u2=u*u, u3=u2*u;
   return (2*u3-3*u2+1)*ys[i] + (u3-2*u2+u)*h*m[i] + (-2*u3+3*u2)*ys[i+1] + (u3-u2)*h*m[i+1];
 }
 
-var FR=null, F0=0;
-function poll(){
-  if (CAP){
-    if (!FR){ fetch(CAP,{cache:'no-store'}).then(function(r){return r.json();})
-      .then(function(d){ FR=d.frames||[]; F0=performance.now(); buildSpline(FR); }).catch(function(){}); return; }
-    if (!FR.length) return;
-    var el = (AT!==null) ? parseFloat(AT) : (performance.now()-F0)/1000;
-    var i=0; while (i+1<FR.length && FR[i+1].t<=el) i++;
-    apply(FR[i].data);
-    SEG = segAt(el);
-    T.pos  = posAt(el, SEG);     /* smooth, and frozen exactly at the stop */
-    T.recT = el;
-    return;
+/* ---- read a recording into runs and stops -------------------------- */
+function build(frames){
+  S.frames = frames;
+  S.tEnd = frames[frames.length-1].t;
+  var runs = [], cur = null, prevStops = 0, prevUp = null;
+
+  for (var i=0;i<frames.length;i++){
+    var f = frames[i], d = f.data || {};
+    var up = d.uptime_s || 0;
+    var st = (d.decisions && d.decisions.stops) || 0;
+    var fresh = !cur || up < (prevUp===null?up:prevUp) - 0.4 || st < prevStops
+                || (i>0 && f.t - frames[i-1].t > 6);
+    if (fresh){
+      cur = { i0:i, i1:i, t0:f.t, t1:f.t, frames:[], stops:[], iso:0, spl:null };
+      runs.push(cur);
+      prevStops = 0;
+    }
+    cur.i1 = i; cur.t1 = f.t;
+    cur.frames.push(f);
+    if (d.isolation) cur.iso = d.isolation.active ? 1 : 0;
+    if (st > prevStops){
+      var sp = d.stop || {};
+      var mv = d.machine || {};
+      /* the sample that carries the new stop counter is also the sample
+         where the actuator is already at zero. The speed that matters is the
+         one the machine was holding when the decision landed, so walk back to
+         the last sample where it was still moving. */
+      var v = Math.abs(mv.applied_velocity || 0);
+      for (var b = i; b > 0 && b > i-10 && v === 0; b--)
+        v = Math.abs(((frames[b].data.machine)||{}).applied_velocity || 0);
+      var stop = {
+        t: f.t, run: runs.length-1, latency: sp.last_ms || 0,
+        reason: sp.reason || 0, reason_name: sp.reason_name || REASON[sp.reason||0],
+        iso: cur.iso, pos: mv.position || 0, vel: v, i:i
+      };
+      cur.stops.push(stop); S.stops.push(stop);
+    }
+    prevStops = st; prevUp = up;
   }
-  fetch('/telemetry.json',{cache:'no-store'}).then(function(r){return r.json();}).then(apply).catch(function(){});
+
+  /* one spline per run: a fresh machine every time, so a shared curve would
+     join one run's end to the next run's start and invent motion */
+  for (var r=0;r<runs.length;r++){
+    var xs = [], ys = [];
+    for (var k=0;k<runs[r].frames.length;k++){
+      xs.push(runs[r].frames[k].t);
+      ys.push((runs[r].frames[k].data.machine||{}).position||0);
+    }
+    runs[r].spl = spline(xs, ys);
+    if (runs[r].stops.length === 0) runs[r].stop = null;
+    else runs[r].stop = runs[r].stops[runs[r].stops.length-1];
+  }
+  S.runs = runs;
+  S.mode = 'replay';
+  S.t = 0;
+  if (WANT_AT !== null) S.t = Math.max(0, Math.min(S.tEnd, parseFloat(WANT_AT)||0));
+  buildLedger();
+  paintPanels(true);
 }
+
+function runAt(t){
+  for (var i=0;i<S.runs.length;i++) if (t >= S.runs[i].t0 - 0.01 && t <= S.runs[i].t1 + 0.01) return S.runs[i];
+  return S.runs[S.runs.length-1] || null;
+}
+function frameAt(t){
+  var fr = S.frames, lo = 0, hi = fr.length-1;
+  if (t <= fr[0].t) return fr[0];
+  if (t >= fr[hi].t) return fr[hi];
+  while (lo < hi - 1){ var mid = (lo+hi)>>1; if (fr[mid].t <= t) lo = mid; else hi = mid; }
+  return fr[lo];
+}
+
+/* ---- the frame the page is showing --------------------------------- */
+function step(dt){
+  if (S.mode === 'replay'){
+    if (S.playing) S.t += dt;
+    if (S.t > S.tEnd){ S.t = 0; }
+    var f = frameAt(S.t), d = f.data || {};
+    S.frame = d;
+    S.run = runAt(S.t);
+    var stop = S.run && S.run.stop;
+    var frozen = !!(stop && S.t >= stop.t);
+    S.frozen = frozen;
+    S.sinceStop = frozen ? (S.t - stop.t) : -1;
+    if (frozen){
+      S.pos = stop.pos; S.vel = stop.vel;
+    } else {
+      S.pos = splineAt(S.run.spl, S.t);
+      S.vel = Math.abs((d.machine||{}).applied_velocity||0);
+    }
+    S.stopIndex = -1;
+    for (var i=0;i<S.stops.length;i++) if (frozen && S.stops[i] === stop) S.stopIndex = i;
+  } else if (S.mode === 'live'){
+    /* polled below; the arm follows the last frame it got */
+  }
+  var load = Math.min(1, (((S.frame||{}).adaptive||{}).hog_cpu_pct||0)/100);
+  S.hit = S.sinceStop >= 0 ? Math.max(0, 1 - S.sinceStop/0.09) : 0;
+  S.settle = S.sinceStop >= 0 ? Math.max(0, 1 - S.sinceStop/1.6) : 0;
+  if (!S.frozen) S.clock += dt * (load*0.2 + 0.45);
+  return load;
+}
+
+/* ---- drawing ------------------------------------------------------- */
 var ST=[];
 for (var i=0;i<420;i++) ST.push({ x:Math.random(), y:Math.random(), w:0.4+Math.random()*1.4, ph:Math.random()*6.28 });
-var clock=0, lastTick=-1, rate=100, t0=0, lastNow=0, trail=[];
+var trail=[];
 
-function frame(now){
-  if (!t0) t0 = now;
-  var dt = lastNow ? Math.min(0.1,(now-lastNow)/1000) : 0.016;
-  lastNow = now;
-  var t = (now-t0)/1000;
-  if (T.ticks !== lastTick){
-    var d = T.ticks - lastTick;
-    if (lastTick>=0 && dt>0 && d>0 && d<400) rate = Math.min(140, Math.max(12, d/dt));
-    lastTick = T.ticks;
-  }
-  var use = CAP ? 100 : rate;
-  var frozen = T.stops ? 1 : 0;
-  var since = (CAP && SEG && T.recT !== undefined) ? Math.max(0, T.recT - SEG.s) : -1;
-  STOP_V = SEG ? SEG.v : 0;
-  var hit = since >= 0 ? Math.max(0, 1 - since/0.09) : 0;
-  var settle = since >= 0 ? Math.max(0, 1 - since/1.6) : 0;
-  if (CAP){
-    /* in a recording the phase is the recording's own clock, so any single
-       frame is the frame the guest was in and a clip is the run itself */
-    if (T.recT !== undefined) clock = (SEG ? SEG.s : T.recT) * 0.45;
-  } else if (!frozen) {
-    clock += dt * (use/100) * 0.45;
-  }
-  var load = Math.min(1, T.hog/100);
-  var cx = W*0.40, cy = H*0.66, R = M*0.48;
+function angOf(p){ var u = Math.max(0, Math.min(1, (p+2.4)/4.8)); return -1.60 + u*1.45; }
 
+function draw(load){
+  var frozen = S.frozen;
   ctx.globalCompositeOperation='source-over';
   ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
   ctx.globalCompositeOperation='lighter';
 
+  var tt = S.mode==='replay' ? S.t : performance.now()/1000;
   for (var s=0;s<ST.length;s++){
     var p=ST[s];
-    var tt = (CAP && T.recT!==undefined) ? T.recT : t;
     p.x += Math.sin(tt*0.5*p.w+p.ph)*0.0006*(0.4+load*2.2);
     p.y += Math.cos(tt*0.4*p.w+p.ph)*0.0006*(0.4+load*2.2);
     if (p.x<0)p.x+=1; if (p.x>1)p.x-=1; if (p.y<0)p.y+=1; if (p.y>1)p.y-=1;
-    var al = CFG.storm*(0.14+0.86*load)*(0.26+0.74*p.w/1.8);
+    var al = CFG.storm*(0.14+0.86*load)*(0.26+0.74*p.w/1.8)*(S.frozen?0.45:1);
     ctx.fillStyle='rgba(132,168,198,'+al.toFixed(3)+')';
     ctx.fillRect(p.x*W, p.y*H, 2.0+p.w*2.0, 2.0+p.w*2.0);
   }
 
-  var reach = frozen ? (0.34 + 0.16*settle) : 1.0;
+  var narrow = W < 720;
+  var cx = narrow ? W*0.50 : W*0.42;
+  var cy = narrow ? H*0.40 : H*0.62;
+  var R  = narrow ? Math.min(W*0.44, H*0.22) : M*0.46;
+  var reach = frozen ? (0.34 + 0.16*S.settle) : 1.0;
   var envR = R*1.02*reach;
   ctx.beginPath(); ctx.ellipse(cx, cy, envR, envR*0.62, 0, 0, 6.2832);
   ctx.lineWidth = frozen ? 3.2 : 1.4;
@@ -187,13 +392,12 @@ function frame(now){
     ctx.lineWidth = 6.0; ctx.strokeStyle = 'rgba(90,150,190,'+(0.10*CFG.env).toFixed(3)+')'; ctx.stroke();
   }
 
-  /* the beat comes off the wrist, so the rings belong to the arm */
-  var ang0 = angOf(T.pos);
+  var ang0 = angOf(S.pos);
   var wx = cx + Math.cos(ang0)*R*0.88, wy = cy + Math.sin(ang0)*R*0.88;
   var n = CFG.shells;
   for (var k=0;k<n;k++){
-    var u = (clock + k/n) % 1;
-    var rad = R*(0.09 + u*0.34)*(1 - 0.72*hit);
+    var u = (S.clock + k/n) % 1;
+    var rad = R*(0.09 + u*0.34)*(1 - 0.72*S.hit);
     var a = Math.pow(1-u, 1.2);
     var young = Math.max(0, 1-u*6.0);
     ctx.beginPath(); ctx.arc(wx, wy, rad, 0, 6.2832);
@@ -206,7 +410,7 @@ function frame(now){
   }
 
   var L1 = R*0.58, L2 = R*0.50;
-  var ang = angOf(T.pos);
+  var ang = angOf(S.pos);
   var tx = cx + Math.cos(ang)*R*1.02, ty = cy + Math.sin(ang)*R*1.02;
   var dx = tx-cx, dy = ty-cy, d = Math.hypot(dx,dy), dmax = L1+L2-1;
   if (d > dmax){ dx*=dmax/d; dy*=dmax/d; d=dmax; tx=cx+dx; ty=cy+dy; }
@@ -216,14 +420,12 @@ function frame(now){
   var sh = base - Math.atan2(L2*Math.sin(el), L1 + L2*Math.cos(el));
   var ex = cx + Math.cos(sh)*L1, ey = cy + Math.sin(sh)*L1;
 
-  if (CAP && FR && T.recT !== undefined){
-    /* the trail is the recorded path, not an animation artefact */
+  if (S.mode==='replay' && S.run){
     trail = [];
-    var lim = T.recT, step = Math.max(1, Math.floor(FR.length/240));
-    for (var q0=0; q0<FR.length; q0+=step){
-      if (FR[q0].t > lim) break;
-      var pp = (FR[q0].data.machine||{}).position||0;
-      var aa = angOf(pp);
+    var fr = S.run.frames, lim = S.t, stepN = Math.max(1, Math.floor(fr.length/240));
+    for (var q0=0;q0<fr.length;q0+=stepN){
+      if (fr[q0].t > lim) break;
+      var aa = angOf((fr[q0].data.machine||{}).position||0);
       trail.push({ x: cx + Math.cos(aa)*R*1.02, y: cy + Math.sin(aa)*R*1.02 });
     }
   } else if (!frozen){
@@ -258,23 +460,20 @@ function frame(now){
   ctx.lineWidth = frozen?3.4:2.2;
   ctx.strokeStyle = 'rgba(255,255,255,'+(frozen?1.0:0.9)+')'; ctx.stroke();
 
-  /* the death: one shock ring off the wrist, then nothing moves again */
-  if (since >= 0 && since < 2.2){
-    var sr = R*(0.10 + since*0.85);
+  if (S.sinceStop >= 0 && S.sinceStop < 2.2){
+    var sr = R*(0.10 + S.sinceStop*0.85);
     ctx.beginPath(); ctx.arc(tx, ty, sr, 0, 6.2832);
-    ctx.lineWidth = 2.0 + 6.0*Math.max(0,1-since/0.5);
-    ctx.strokeStyle = 'rgba(255,255,255,'+(0.85*Math.exp(-since*2.4)).toFixed(3)+')';
+    ctx.lineWidth = 2.0 + 6.0*Math.max(0,1-S.sinceStop/0.5);
+    ctx.strokeStyle = 'rgba(255,255,255,'+(0.85*Math.exp(-S.sinceStop*2.4)).toFixed(3)+')';
     ctx.stroke();
   }
 
   ctx.globalCompositeOperation='source-over';
-  if (hit > 0){
-    /* the impact is light coming off the joint, not a white wash over the
-       whole frame: a hot core at the wrist and a falloff from it */
+  if (S.hit > 0){
     var fg = ctx.createRadialGradient(tx, ty, 0, tx, ty, R*1.05);
-    fg.addColorStop(0,    'rgba(255,255,255,'+(0.50*hit).toFixed(3)+')');
-    fg.addColorStop(0.18, 'rgba(198,228,255,'+(0.16*hit).toFixed(3)+')');
-    fg.addColorStop(0.55, 'rgba(120,175,215,'+(0.05*hit).toFixed(3)+')');
+    fg.addColorStop(0,    'rgba(255,255,255,'+(0.50*S.hit).toFixed(3)+')');
+    fg.addColorStop(0.18, 'rgba(198,228,255,'+(0.16*S.hit).toFixed(3)+')');
+    fg.addColorStop(0.55, 'rgba(120,175,215,'+(0.05*S.hit).toFixed(3)+')');
     fg.addColorStop(1,    'rgba(0,0,0,0)');
     ctx.globalCompositeOperation='lighter';
     ctx.fillStyle = fg; ctx.fillRect(0,0,W,H);
@@ -282,23 +481,326 @@ function frame(now){
   var vg = ctx.createRadialGradient(cx, cy, R*0.5, cx, cy, R*2.0);
   vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,0.92)');
   ctx.fillStyle = vg; ctx.fillRect(0,0,W,H);
+}
 
-  document.getElementById('lat').textContent = T.lat>0 ? T.lat.toFixed(2)+' ms' : '–';
-  document.getElementById('wl').textContent  = T.wl>0  ? T.wl.toFixed(2)+' ms'  : '–';
-  document.getElementById('bt').textContent  = T.ticks ? String(T.ticks) : '–';
-  document.getElementById('vb').textContent  = frozen ? 'FROZEN' : 'TRACKING';
-  document.getElementById('vs').textContent  = frozen
-      ? 'at '+STOP_V.toFixed(2)+' m/s · '+
-        (T.lat>0 ? T.lat.toFixed(2)+' ms after the decision' : 'deadline '+T.deadline+' ms')
-      : (T.misses ? T.misses+' deadline misses' : 'every servo cycle inside the deadline');
-  document.getElementById('at').textContent  = T.pos.toFixed(2)+' m';
-  document.getElementById('sub').textContent =
-      'servo cycle 10 ms · deadline '+T.deadline+' ms · '+(T.iso?'priority isolated':'no isolation');
+/* ---- panels -------------------------------------------------------- */
+var el = {
+  word:document.getElementById('word'), sub:document.getElementById('subline'),
+  stopline:document.getElementById('stopline'), build:document.getElementById('build'),
+  boxrows:document.getElementById('boxrows'), decrows:document.getElementById('decrows'),
+  decsub:document.getElementById('decsub'), ledrows:document.getElementById('ledrows'),
+  ledsub:document.getElementById('ledsub'), trans:document.getElementById('trans'),
+  tip:document.getElementById('tip')
+};
+var PROGS = [
+  { n:'launch',     p:63, key:'launch' },
+  { n:'plant',      p:60, key:'plant' },
+  { n:'supervisor', p:60, key:'supervisor' },
+  { n:'watchdog',   p:60, key:'watchdog' },
+  { n:'loadgen',    p:55, key:'loadgen' },
+  { n:'vision',     p:20, key:'vision' },
+  { n:'uiserver',   p:20, key:'uiserver' }
+];
+function buildBox(){
+  el.boxrows.innerHTML = PROGS.map(function(p){
+    return '<div class="row" id="pr-'+p.key+'"><span>'+p.n+'</span><span class="p num">'+p.p+
+           '</span><span class="s" id="ps-'+p.key+'">–</span></div>';
+  }).join('');
+  PROGS.forEach(function(p){ p.el = document.getElementById('ps-'+p.key);
+                             p.row = document.getElementById('pr-'+p.key); });
+}
+buildBox();
 
+function setProg(p, text, cls){
+  if (!p.el) return;
+  if (p.el.textContent !== text) p.el.textContent = text;
+  var want = 'row' + (cls ? ' ' + cls : '');
+  if (p.row.className !== want) p.row.className = want;
+}
+
+/* numbers that settle instead of jumping */
+/* Panels arrive on the same clock as the arm. A CSS transition would have
+   been shorter to write, but this page is also screenshotted and recorded by
+   tooling that does not always run the compositor's clock, and a panel stuck
+   half-faded is a worse failure than no animation at all. */
+var revealStart = 0, revealEls = null;
+function reveal(now){
+  if (!revealEls) revealEls = [
+    document.getElementById('box'), document.getElementById('dec'),
+    document.getElementById('led'), document.getElementById('trans')
+  ];
+  if (!revealStart) revealStart = now;
+  var t = Math.min(1, (now - revealStart)/620);
+  var e = 1 - Math.pow(1 - t, 3);
+  var dim = document.body.className === 'frozen';
+  for (var i=0;i<revealEls.length;i++){
+    var d = revealEls[i];
+    if (!d) continue;
+    var o = e * ((dim && (i===0 || i===1)) ? 0.34 : 1);
+    d.style.opacity = o.toFixed(3);
+    d.style.transform = 'translateY(' + ((1-e)*7).toFixed(2) + 'px)';
+  }
+}
+
+var anim = {};
+function fmtNum(v, d){ return v.toFixed(d); }
+function roll(id, target, digits, suffix){
+  var a = anim[id] || (anim[id] = { v: target });
+  a.v += (target - a.v) * 0.18;
+  if (Math.abs(target - a.v) < Math.pow(10,-digits)/2) a.v = target;
+  return a.v.toFixed(digits) + (suffix||'');
+}
+
+function paintPanels(first){
+  var d = S.frame || {};
+  var dec = d.decisions || {}, loop = d.loop || {}, ad = d.adaptive || {},
+      iso = d.isolation || {}, stop = d.stop || {}, plant = d.plant || {};
+
+  /* status */
+  var word, sub, cls='live';
+  if (S.mode === 'boot'){ word='CONNECTING'; sub='waiting for the first frame'; }
+  else if (S.frozen){
+    word = 'FROZEN'; cls='frozen';
+    sub = 'at <b>'+S.vel.toFixed(2)+' m/s</b> · actuator zero <b>'+(stop.last_ms||0).toFixed(2)+' ms</b> after the decision';
+  } else if (S.mode === 'live'){
+    word = 'TRACKING'; sub = 'every servo cycle inside the deadline';
+  } else {
+    word = 'TRACKING'; sub = 'the loop is asking, the actuator is answering';
+  }
+  if (el.word.textContent !== word){ el.word.textContent = word; }
+  el.word.className = 'word ' + cls;
+  if (el.sub.innerHTML !== sub) el.sub.innerHTML = sub;
+  document.body.className = S.frozen ? 'frozen' : '';
+
+  var line2 = '';
+  if (S.mode === 'replay' && S.run){
+    var ri = S.runs.indexOf(S.run) + 1;
+    line2 = 'run <b>'+ri+' of '+S.runs.length+'</b> · '+(S.run.iso?'priority isolated':'no isolation');
+    if (S.stopIndex >= 0) line2 += ' · stop <b>'+(S.stopIndex+1)+' of '+S.stops.length+'</b>';
+  } else if (S.mode === 'live'){
+    line2 = 'proposals <b>'+(dec.proposals||0)+'</b> · allowed <b>'+(dec.allowed||0)+
+            '</b> · refused <b>'+(dec.denied||0)+'</b>';
+  }
+  if (el.stopline.innerHTML !== line2) el.stopline.innerHTML = line2;
+
+  /* the box */
+  var vs = ad.vision_state || 0;
+  setProg(PROGS[0], S.mode==='replay' ? 'timeline' : 'running', 'quiet');
+  if (S.mode==='replay') setProg(PROGS[1], '200 Hz · '+(plant.commands||0)+' cmds', plant.stops ? 'warn' : '');
+  setProg(PROGS[1], '200 Hz', plant.stops ? 'warn' : '');
+  setProg(PROGS[2], S.frozen && S.run && S.run.stop && S.run.stop.reason===7 ? 'killed' : 'alive · '+(loop.ticks||0)+' ticks',
+          S.frozen && S.run && S.run.stop && S.run.stop.reason===7 ? 'gone' : '');
+  setProg(PROGS[3], (plant.deadman||0) ? 'tripped · '+(plant.deadman||0) : 'armed',
+          (plant.deadman||0) ? 'warn' : '');
+  setProg(PROGS[4], (ad.hog_cpu_pct||0) > 1 ? Math.round(ad.hog_cpu_pct)+'% of a core' : 'idle',
+          (ad.hog_cpu_pct||0) > 1 ? 'warn' : 'quiet');
+  setProg(PROGS[5], vs===1 ? (ad.vision_hz||0).toFixed(0)+' Hz' : vs===2 ? 'dead' : vs===3 ? 'stalled' : 'absent',
+          vs===1 ? '' : vs===0 ? 'quiet' : 'gone');
+  setProg(PROGS[6], 'serving', 'quiet');
+
+  /* decisions */
+  var evs = d.events || [];
+  var fresh = [];
+  for (var i=0;i<evs.length;i++){
+    var e = evs[i], key = e.t.toFixed(2)+'|'+e.kind+'|'+e.reason+'|'+e.text;
+    if (S.evSeen[key]) continue;
+    S.evSeen[key] = 1;
+    /* a latch writes the reason and then the sentence microseconds apart.
+       One row is the truth; two read as two stops. */
+    var lastEv = S.evList[0];
+    if (lastEv && lastEv.kind === e.kind && lastEv.reason === e.reason &&
+        Math.abs(lastEv.t - e.t) < 0.2) continue;
+    fresh.push(e);
+  }
+  if (fresh.length){
+    for (var k=0;k<fresh.length;k++) S.evList.unshift(fresh[k]);
+    S.evList = S.evList.slice(0, 12);
+    /* the ring is full of allows: one per proposal at 20 Hz. Keep the newest
+       two so the rail stays alive, and every refusal and stop in full. */
+    var shown = [], allows = 0;
+    for (var q=0;q<S.evList.length;q++){
+      var ev = S.evList[q];
+      if (ev.kind === 1 && allows++ >= 2) continue;
+      shown.push(ev);
+    }
+    shown = shown.slice(0, 8);
+    el.decrows.innerHTML = shown.map(function(e){
+      var kind = e.kind===1 ? 'allow' : e.kind===2 ? 'deny' : 'stop';
+      var label = e.kind===1 ? 'ALLOW' : e.kind===2 ? 'DENY' : 'STOP';
+      var what = e.kind===3 ? (REASON[e.reason]||e.text) : (e.text||REASON[e.reason]||'');
+      var v = e.kind===3 ? (e.latency_ms||0).toFixed(2)+' ms' : (e.velocity||0).toFixed(2)+' m/s';
+      return '<div class="ev '+kind+'"><span class="k">'+label+'</span><span>'+what+
+             '</span><span class="v num">'+v+'</span></div>';
+    }).join('');
+    requestAnimationFrame(function(){
+      var nodes = el.decrows.querySelectorAll('.ev');
+      for (var i=0;i<nodes.length;i++) nodes[i].classList.add('in');
+    });
+  }
+
+  /* ledger playhead */
+  if (S.stopIndex >= 0){
+    var dot = document.getElementById('dot-'+S.stopIndex);
+    var row = dot && dot.parentNode;
+    if (row){
+      var ph = row.querySelector('.play');
+      if (ph){ ph.style.left = dot.style.left; ph.style.opacity = 1; }
+    }
+  }
+
+  if (first) revealStart = performance.now();
+}
+
+/* ---- the ledger ---------------------------------------------------- */
+var COND = [
+  { key:1, name:'planner killed',   note:'connection drops' },
+  { key:2, name:'planner stalled',  note:'heartbeat deadline' },
+  { key:7, name:'safety loop killed', note:'watchdog' }
+];
+function buildLedger(){
+  var byCond = {};
+  S.stops.forEach(function(s, i){
+    (byCond[s.reason] = byCond[s.reason] || []).push({ s:s, i:i });
+  });
+  var max = 20;
+  var html = COND.map(function(c){
+    var list = byCond[c.key] || [];
+    var iso = list.filter(function(o){ return o.s.iso; });
+    var ctrl = list.filter(function(o){ return !o.s.iso; });
+    var lats = list.map(function(o){ return o.s.latency; }).sort(function(a,b){ return a-b; });
+    var med = lats.length ? lats[Math.floor(lats.length/2)] : 0;
+    var mx  = lats.length ? lats[lats.length-1] : 0;
+    var dots = list.map(function(o){
+      var pct = Math.max(0.5, Math.min(100, (o.s.latency/max)*100));
+      return '<span class="dot'+(o.s.iso?'':' ctrl')+'" id="dot-'+o.i+'" style="left:'+pct.toFixed(2)+
+             '%" data-i="'+o.i+'" title=""></span>';
+    }).join('');
+    var ticks = '';
+    for (var t=0;t<=20;t+=5) ticks += '<span class="tick" style="left:'+(t/max*100)+'%"></span>';
+    return '<div class="lr">'+
+      '<div class="name">'+c.name+'<em>'+c.note+'</em></div>'+
+      '<div class="track">'+ticks+dots+'<span class="play"></span>'+
+        '<span class="deadline" style="left:100%"></span></div>'+
+      '<div class="stats num">n <b>'+list.length+'</b> · med <b>'+med.toFixed(2)+
+        '</b> · max <b>'+mx.toFixed(2)+'</b></div>'+
+    '</div>';
+  }).join('');
+  el.ledrows.innerHTML = html;
+
+  var all = S.stops.map(function(s){ return s.latency; }).sort(function(a,b){ return a-b; });
+  var worst = all.length ? all[all.length-1] : 0;
+  el.ledsub.textContent = S.stops.length + ' stops · worst ' + worst.toFixed(2) +
+                          ' ms of a ' + ((S.frame||{}).stop||{}).deadline_ms || 20;
+  el.ledsub.textContent = S.stops.length + ' stops · worst ' + worst.toFixed(2) + ' ms · deadline 20 ms';
+
+  /* hover + click */
+  Array.prototype.forEach.call(el.ledrows.querySelectorAll('.dot'), function(dot){
+    dot.addEventListener('mouseenter', function(ev){
+      var i = parseInt(dot.dataset.i, 10), s = S.stops[i];
+      el.tip.textContent = s.latency.toFixed(2)+' ms · '+s.reason_name+' · '+
+                           (s.iso?'isolated':'no isolation')+' · run '+(s.run+1);
+      el.tip.classList.add('on');
+      var r = dot.getBoundingClientRect();
+      el.tip.style.left = Math.max(8, r.left - 40) + 'px';
+      el.tip.style.top  = (r.top - 30) + 'px';
+    });
+    dot.addEventListener('mouseleave', function(){ el.tip.classList.remove('on'); });
+    dot.addEventListener('click', function(){
+      var i = parseInt(dot.dataset.i, 10), s = S.stops[i];
+      S.t = Math.max(S.runs[s.run].t0, s.t - 1.4);
+      S.playing = true; setPlay();
+    });
+  });
+}
+
+/* ---- transport ----------------------------------------------------- */
+function setPlay(){
+  var b = document.getElementById('tplay');
+  b.innerHTML = (S.playing ? 'pause' : 'play') + '<span class="k">space</span>';
+}
+function jump(dir){
+  if (S.mode !== 'replay') return;
+  var target = null;
+  if (dir > 0) target = S.stops.filter(function(s){ return s.t > S.t + 0.05; })[0];
+  else {
+    var prev = S.stops.filter(function(s){ return s.t < S.t - 0.6; });
+    target = prev[prev.length-1];
+  }
+  if (target) S.t = Math.max(S.runs[target.run].t0, target.t - 1.4);
+  S.playing = true; setPlay();
+}
+function nextRun(){
+  if (S.mode !== 'replay') return;
+  var i = S.runs.indexOf(S.run);
+  var n = S.runs[Math.min(S.runs.length-1, i+1)];
+  if (n) S.t = n.t0;
+  S.playing = true; setPlay();
+}
+document.getElementById('tplay').onclick = function(){ S.playing = !S.playing; setPlay(); };
+document.getElementById('tprev').onclick = function(){ jump(-1); };
+document.getElementById('tnext').onclick = function(){ jump(1); };
+document.getElementById('tnextrun').onclick = function(){ nextRun(); };
+window.addEventListener('keydown', function(e){
+  if (e.code === 'Space'){ e.preventDefault(); S.playing = !S.playing; setPlay(); }
+  else if (e.code === 'ArrowRight'){ e.preventDefault(); jump(1); }
+  else if (e.code === 'ArrowLeft'){ e.preventDefault(); jump(-1); }
+  else if (e.code === 'ArrowDown'){ e.preventDefault(); nextRun(); }
+});
+
+/* ---- sources ------------------------------------------------------- */
+var BUILD = { ledger:'', source:'' };
+function setBuild(){
+  el.build.textContent = [BUILD.ledger, BUILD.source].filter(Boolean).join(' · ');
+}
+function startReplay(doc){
+  build(doc.frames);
+  setPlay();
+  BUILD.source = 'replaying ' + S.runs.length + ' runs, ' + S.stops.length + ' stops';
+  setBuild();
+}
+function startLive(){
+  S.mode = 'live';
+  BUILD.source = 'live, reading /telemetry.json from the guest';
+  setBuild();
+  el.ledrows.innerHTML = '<div class="lr"><div class="name">no recording</div>'+
+    '<div class="track"><span class="tick" style="left:0"></span><span class="deadline" style="left:100%"></span></div>'+
+    '<div class="stats">live guest</div></div>';
+  setInterval(function(){
+    fetch('/telemetry.json', {cache:'no-store'}).then(function(r){ return r.json(); })
+      .then(function(j){ S.frame = j; }).catch(function(){});
+  }, 180);
+  paintPanels(true);
+}
+
+fetch(CAPURL || 'capture.json', {cache:'no-store'})
+  .then(function(r){ if (!r.ok) throw new Error('no capture'); return r.json(); })
+  .then(function(d){ if (!d.frames || d.frames.length < 2) throw new Error('empty'); startReplay(d); })
+  .catch(function(){ startLive(); });
+
+fetch(RUNSURL || 'runs.json', {cache:'no-store'})
+  .then(function(r){ if (!r.ok) throw new Error('no ledger'); return r.json(); })
+  .then(function(d){
+    var s = d.summary || {};
+    var bits = [];
+    if (d.sha) bits.push('build ' + d.sha.slice(0,7));
+    if (d.run_id) bits.push('run ' + d.run_id);
+    if (s.stops) bits.push('ledger ' + s.stops + ' stops');
+    if (s.worst_ms) bits.push('worst ' + s.worst_ms.toFixed(2) + ' ms of 20');
+    if (bits.length){ BUILD.ledger = bits.join(' · '); setBuild(); }
+  })
+  .catch(function(){});
+
+/* ---- run ----------------------------------------------------------- */
+var lastNow = 0;
+function frame(now){
+  var dt = lastNow ? Math.min(0.1, (now-lastNow)/1000) : 0.016;
+  lastNow = now;
+  var load = step(dt);
+  draw(load);
+  paintPanels(false);
+  reveal(now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-setInterval(poll,150);
-poll();
 </script>
 </body></html>
