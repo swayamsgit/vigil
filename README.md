@@ -48,7 +48,17 @@ The gate in CI is the ledger itself: every run must have held its deadline and
 must have produced a stop, so a good average cannot hide a miss.
 
 <!-- ledger:start -->
-(the table is written by scripts/runs.py output, see runs.json)
+| Condition | n | min | median | p95 | max |
+|---|---|---|---|---|---|
+| planner killed, priority isolated | 3 | 2.26 ms | 3.53 ms | 3.75 ms | 3.75 ms |
+| planner killed, no isolation | 3 | 1.88 ms | 2.41 ms | 4.71 ms | 4.71 ms |
+| planner stalled, priority isolated | 3 | 2.91 ms | 7.95 ms | 8.92 ms | 8.92 ms |
+| planner stalled, no isolation | 3 | 5.89 ms | 11.97 ms | 12.95 ms | 12.95 ms |
+| safety loop killed, watchdog only | 3 | 4.01 ms | 4.01 ms | 5.00 ms | 5.00 ms |
+| **all stops** | **15** | **1.88 ms** | **4.01 ms** | **11.97 ms** | **12.95 ms** |
+
+Build `bc78047`, run `49160434611`: 15 runs of the guest, 15 stops at the actuator, every one of them inside the 20 ms deadline. The same numbers are published as `runs.json` next to the interface.
+
 <!-- ledger:end -->
 
 Every path measures the same thing: the moment the decision was made to the
@@ -58,7 +68,11 @@ to zero) and the kill to zero, which is bounded by that window plus its 20 ms
 check tick.
 
 The isolated and unisolated numbers change order between runs, so the
-difference between the two conditions on this guest is noise. What the
+difference between the two conditions on this guest is noise. The watchdog
+runs are the slowest of the three paths on purpose: the kill reached the
+actuator at zero in 47.7 to 51.7 ms, of which 40 ms is the watchdog's own
+window before it is allowed to decide, and the stop it then made took 4.01 to
+5.00 ms. What the
 isolation buys is the guarantee, not a better median, and the control run is
 published next to it rather than behind it.
 

@@ -8,6 +8,15 @@ on:
   push:
   workflow_dispatch:
 
+# One run at a time, newest wins. Two pushes a minute apart used to leave two
+# guests booting and two Pages deployments racing for the same environment,
+# and the loser's deploy failed with "in progress deployment" - which the
+# continue-on-error on that step hid. A newer push now cancels the older run
+# instead of competing with it.
+concurrency:
+  group: qnx-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   pages: write
