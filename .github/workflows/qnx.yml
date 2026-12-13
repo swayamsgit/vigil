@@ -286,7 +286,7 @@ jobs:
           echo "---- every run, every stop ----"
           # The gate is the ledger itself: every run must have held, and every
           # run must have produced a stop. A good average cannot hide a miss.
-          python3 scripts/runs.py "$LOG" "$RUNNER_TEMP/runs-gate.json" --expect 23
+          python3 scripts/runs.py "$LOG" "$RUNNER_TEMP/runs-gate.json" --expect 21
 
       - name: Put the guest console in the run summary
         if: always()

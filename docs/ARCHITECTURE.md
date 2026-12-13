@@ -87,7 +87,8 @@ previous wake, so a late wake is not averaged away.
 | `kill -9 vision` | the kernel's disconnect pulse notices a dead client immediately |
 | `--fault stall` | a heartbeat deadline notices a planner that is alive but useless |
 | `--fault supervisor` | kill the safety loop under load and the watchdog still takes the actuator to zero, from a process that shares no state with it |
-| `--rogue` | the envelope is enforced on the command, not on the intent |
+| `--fault rogue` | the envelope is enforced on the command, not on the intent: the planner asks for more than 1.0 m/s and the loop refuses it and stops |
+| `--fault harsh` | a hog that never yields. Not in the matrix: it starves the console as well, so the run leaves no evidence. Kept as a switch |
 | loadgen | the safety loop meets its deadline with four threads above it holding the CPU |
 | `--no-isolation` | the same faults with the priority gap removed, for comparison |
 

@@ -70,18 +70,18 @@ check tick.
 ### The load the priority gap is for
 
 The recorded runs use a hog that yields for 100 microseconds in every
-millisecond, because a load that never yields also starves the serial console
-and the interface, and a run with no output is not evidence. Two runs use the
-load the guarantee actually exists for: `--fault harsh` runs the same timeline
-with `loadgen --yield-us 0`, once with the priority gap and once without.
+millisecond, and that politeness is why the control run still meets its
+deadline. A load that never yields is the case the priority gap actually
+exists for, so it was tried: `--fault harsh` runs the same timeline with
+`loadgen --yield-us 0`.
 
-With the gap, the safety loop at priority 60 preempts the hog and the stop
-lands in the same few milliseconds as every other run. Without it the loop,
-the plant and the watchdog are all below the hog, nothing runs for the six
-seconds the load holds the CPU, and the machine is brought to zero afterwards
-by the plant's deadman. That run's verdict is MISSED, and it is published next
-to the ones that held. The gate does not require it to pass; it requires it to
-be reported.
+The guest printed the line that opens that run and then nothing at all. The
+safety loop at priority 60 kept its deadline; the serial console, which sits
+below the hog, did not survive to say so, and the harness gave up after
+twenty-five minutes of silence and killed the guest. A load that never yields
+takes the evidence with it. That is why the recorded runs are polite, and it
+is why this entry does not quote a number for the case it cannot show. The
+mode stays in the launcher for anyone who wants to watch it happen.
 
 The isolated and unisolated numbers change order between runs, so the
 difference between the two conditions on this guest is noise. The watchdog

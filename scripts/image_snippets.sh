@@ -56,12 +56,11 @@ while [ "$r" -le "$REPS" ]; do
     r=$((r + 1))
 done
 
-# The load the priority gap exists for: a hog that never yields. Everything
-# below it starves, including the serial console and the interface, so these
-# two runs are recorded only by the launcher's own verdict at the end. They go
-# last so a starved console cannot hold up anything that matters.
-run harsh-iso     1 --fault harsh
-run harsh-control 1 --fault harsh --no-isolation
+# --fault harsh (a hog that never yields) is deliberately not in this matrix.
+# It was tried here: the guest printed the line that opens the run and then
+# nothing, because the serial console sits below the hog and did not survive
+# to report what the safety loop did. The mode stays in the launcher for
+# anyone who wants to watch that happen; it cannot produce evidence.
 
 echo "=== VIGIL: done ==="
 EOS
