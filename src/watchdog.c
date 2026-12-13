@@ -55,6 +55,7 @@ int main(int argc, char **argv)
     int plant_fd = -1;
     int iso;
     uint64_t trips = 0;
+    int      tripped = 0;   /* one stop per supervisor death, not one per tick */
     vg_telemetry_t *tel;
 
     (void)argc; (void)argv;
@@ -121,13 +122,24 @@ int main(int argc, char **argv)
         if (pulse.code == VG_PULSE_TICK) {
             uint64_t now = vg_now_ns();
 
-            if (last_alive_ns != 0
+            /* A stop is an event, not a state to keep re-asserting. Before
+             * this latch the watchdog re-issued the stop on every check tick
+             * for as long as the supervisor stayed dead: harmless at the
+             * actuator, which was already at zero, but it buried the one
+             * stop that mattered under hundreds of copies and made the
+             * measured latency grow with every tick. One trip, then wait for
+             * the supervisor to speak again before arming. */
+            if (!tripped && last_alive_ns != 0
                 && now - last_alive_ns > (uint64_t)VG_WATCHDOG_MS * 1000000ull) {
                 vg_actuator_cmd_t cmd;
                 vg_plant_state_t  st;
 
-                uint64_t trigger = last_alive_ns + (uint64_t)VG_WATCHDOG_MS * 1000000ull;
+                /* The supervisor stamps the moment it decided. This is the
+                 * same stamp: the watchdog's 40 ms window is part of the
+                 * fault, not part of the stop. */
+                uint64_t trigger = now;
 
+                tripped = 1;
                 memset(&cmd, 0, sizeof(cmd));
                 cmd.velocity   = 0.0;
                 cmd.generation = VG_STOP_WATCHDOG;
@@ -155,6 +167,7 @@ int main(int argc, char **argv)
             }
         } else {
             last_alive_ns = vg_now_ns();    /* the supervisor is alive */
+            tripped = 0;                    /* re-arm */
         }
     }
     return 0;

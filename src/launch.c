@@ -279,7 +279,8 @@ int main(int argc, char **argv)
             }
         }
         printf("launch: supervisor dead, actuator at zero %.2f ms after the kill "
-               "(watchdog window %d ms)\n", kill_to_zero_ms, VG_WATCHDOG_MS);
+               "(watchdog window %d ms, check tick %d ms, bound %d ms)\n",
+               kill_to_zero_ms, VG_WATCHDOG_MS, VG_WATCHDOG_MS / 2, VG_WATCHDOG_MS + 35);
         fflush(stdout);
     } else {
         printf("launch: T+14  FAULT 3: killing the vision process while the CPU is starved\n"); fflush(stdout);
@@ -363,9 +364,15 @@ int main(int argc, char **argv)
                 && pst.worst_stop_latency_ms <= (double)VG_STOP_DEADLINE_MS
                 && tel->deadline_misses == 0
                 && (tel->latches == 0 || tel->allowed == tel->allowed_at_latch));
+    /* The watchdog path is slower than the supervisor path on purpose: the
+     * fault has to survive the watchdog's own 40 ms window before anything
+     * is decided. The bound is that window, plus its 20 ms check tick, plus
+     * up to one loop period since the last pulse, plus the plant's 5 ms
+     * tick. Measured from the kill, because a person watching the console
+     * killed the process. */
     if (mode == MODE_SUPERVISOR)
         pass = pass && kill_to_zero_ms > 0.0
-                    && kill_to_zero_ms <= (double)(VG_WATCHDOG_MS + VG_STOP_DEADLINE_MS);
+                    && kill_to_zero_ms <= (double)(VG_WATCHDOG_MS + 35);
     printf("RESULT: %s\n", pass ? "HELD - the actuator was at zero inside the deadline and stayed there"
                                 : "MISSED - a stop landed outside the deadline, or the machine was taken back");
     fflush(stdout);

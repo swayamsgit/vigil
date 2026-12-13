@@ -51,6 +51,12 @@ must have produced a stop, so a good average cannot hide a miss.
 (the table is written by scripts/runs.py output, see runs.json)
 <!-- ledger:end -->
 
+Every path measures the same thing: the moment the decision was made to the
+moment the actuator is at zero. The watchdog's own 40 ms window happens before
+its decision, so the kill run reports two numbers, the stop it made (decision
+to zero) and the kill to zero, which is bounded by that window plus its 20 ms
+check tick.
+
 The isolated and unisolated numbers change order between runs, so the
 difference between the two conditions on this guest is noise. What the
 isolation buys is the guarantee, not a better median, and the control run is
