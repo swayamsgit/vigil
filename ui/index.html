@@ -57,7 +57,7 @@
   #dec .ev.deny .k{color:var(--warn)}
   #dec .ev.stop .k{color:#fff}
   #dec .ev .v{color:var(--dim2);text-align:right}
-  #dec .none{color:var(--dim2);letter-spacing:.1em}
+  #dec .none{color:var(--dim);letter-spacing:.1em}
 
   /* the ledger: every stop this build made */
   #led{left:34px;right:34px;bottom:26px;padding-bottom:8px}
@@ -670,8 +670,8 @@ function paintPanels(first){
 var COND = [
   { key:'kill',     name:'planner killed',     note:'connection drops' },
   { key:'stall',    name:'planner stalled',    note:'heartbeat deadline' },
-  { key:'watchdog', name:'safety loop killed', note:'watchdog' },
   { key:'rogue',    name:'rogue command',      note:'envelope' },
+  { key:'watchdog', name:'safety loop killed', note:'watchdog' },
   { key:'harsh',    name:'never-yielding load', note:'console starved' }
 ];
 /* Which row a stop belongs to. When the ledger file arrived, the run's own
