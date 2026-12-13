@@ -6,6 +6,11 @@ name: qnx
 
 on:
   push:
+    # A docs-only push should not boot a guest and republish the ledger with
+    # new numbers: the README quotes the build it describes, and rebuilding
+    # for a sentence would move those numbers out from under it.
+    paths-ignore:
+      - '**.md'
   workflow_dispatch:
 
 # One run at a time, newest wins. Two pushes a minute apart used to leave two
@@ -281,7 +286,7 @@ jobs:
           echo "---- every run, every stop ----"
           # The gate is the ledger itself: every run must have held, and every
           # run must have produced a stop. A good average cannot hide a miss.
-          python3 scripts/runs.py "$LOG" "$RUNNER_TEMP/runs-gate.json" --expect 15
+          python3 scripts/runs.py "$LOG" "$RUNNER_TEMP/runs-gate.json" --expect 23
 
       - name: Put the guest console in the run summary
         if: always()

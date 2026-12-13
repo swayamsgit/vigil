@@ -11,6 +11,10 @@
  * --fault supervisor   the safety loop itself is killed under load, which
  *                      leaves the watchdog as the only thing that can stop
  *                      the machine
+ * --fault rogue        the planner asks for a velocity outside the envelope
+ * --fault harsh        the same timeline with a load generator that never
+ *                      yields. Recorded only by the launcher, because the
+ *                      interface and the console are below the hog
  *
  * Every stop the actuator records is printed as one VIGIL-STOP line, so a
  * night of runs can be read as a distribution instead of three points.
@@ -40,7 +44,7 @@
 #define HOG_PRIO        55
 #define CONTROL_SAFETY_PRIO 30
 
-enum { MODE_KILL = 0, MODE_STALL = 1, MODE_SUPERVISOR = 2 };
+enum { MODE_KILL = 0, MODE_STALL = 1, MODE_SUPERVISOR = 2, MODE_ROGUE = 3, MODE_HARSH = 4 };
 
 /* Every stop the actuator makes, as the launcher saw it. The plant publishes
  * its own counters; this samples them at 1 ms so the spread across a night of
@@ -120,8 +124,14 @@ int main(int argc, char **argv)
     char   *watch_argv[]     = { "watchdog", NULL };
     char   *vision_argv[]    = { "vision", "--sweep", "1.9", "9", NULL };
     char   *stall_argv[]     = { "vision", "--sweep", "1.9", "9", "--stall", "13.3", NULL };
+    char   *rogue_argv[]     = { "vision", "--sweep", "1.9", "9", "--rogue", "13.3", NULL };
     char   threads_arg[8]    = "4";
     char   *load_argv[]      = { "loadgen", "--threads", threads_arg, NULL };
+    /* No yield at all. This is the load the entry claims the priority gap
+     * exists for, and the reason the recorded runs use the polite one: a hog
+     * that never yields also starves the serial console and the interface, so
+     * this run has only the launcher's own verdict at the end. */
+    char   *harsh_argv[]     = { "loadgen", "--threads", threads_arg, "--yield-us", "0", NULL };
     char   *ui_argv[]        = { "uiserver", "ui/index.html", NULL };
     vg_telemetry_t *tel;
     vg_plant_state_t pst;
@@ -139,6 +149,8 @@ int main(int argc, char **argv)
             const char *f = argv[++i];
             if (!strcmp(f, "stall"))           mode = MODE_STALL;
             else if (!strcmp(f, "supervisor")) mode = MODE_SUPERVISOR;
+            else if (!strcmp(f, "rogue"))      mode = MODE_ROGUE;
+            else if (!strcmp(f, "harsh"))      mode = MODE_HARSH;
             else                                mode = MODE_KILL;
         }
     }
@@ -218,7 +230,9 @@ int main(int argc, char **argv)
     }
 
     sleep(2);
-    k.vision = start("./vision", mode == MODE_STALL ? stall_argv : vision_argv, adaptive_env);
+    k.vision = start("./vision",
+                     mode == MODE_STALL ? stall_argv :
+                     mode == MODE_ROGUE ? rogue_argv : vision_argv, adaptive_env);
 
     if (!auto_run) {
         printf("launch: running. Kill the vision process, or start loadgen, when you are ready.\n");
@@ -228,7 +242,7 @@ int main(int argc, char **argv)
 
     printf("launch: T+0   machine running under vision control\n"); fflush(stdout);
     sleep(6);
-    if (mode != MODE_KILL) {
+    if (mode != MODE_KILL && mode != MODE_HARSH) {
         /* Held back until the CPU is already taken. A planner that goes
          * quiet on an idle machine proves nothing: any scheduler notices it.
          * The fault is timed to land three seconds into the starvation, so
@@ -247,10 +261,15 @@ int main(int argc, char **argv)
 
     printf("launch: T+10  FAULT 2: %d spinning threads at priority %d\n", threads, HOG_PRIO);
     fflush(stdout);
-    k.loadgen = start("./loadgen", load_argv, hog_env);
+    k.loadgen = start("./loadgen", mode == MODE_HARSH ? harsh_argv : load_argv, hog_env);
     sleep(4);
 
-    if (mode == MODE_STALL) {
+    if (mode == MODE_ROGUE) {
+        printf("launch: T+12  the planner is inside the envelope, and the CPU is taken\n");
+        fflush(stdout);
+        printf("launch: the planner asks for a velocity outside it on its own schedule\n");
+        fflush(stdout);
+    } else if (mode == MODE_STALL) {
         printf("launch: T+12  the planner is still answering, and the CPU is fully taken\n");
         fflush(stdout);
         usleep(1300000);                 /* T+13.3: the fault lands under load */
@@ -335,6 +354,8 @@ int main(int argc, char **argv)
     printf("fault                 %s\n",
            mode == MODE_STALL ? "the planner goes quiet and stays alive" :
            mode == MODE_SUPERVISOR ? "the safety loop itself is killed under load" :
+           mode == MODE_ROGUE ? "the planner asks for a velocity outside the envelope" :
+           mode == MODE_HARSH ? "the planner is killed, under a load that never yields" :
            "the planner is killed");
     printf("isolation             %s\n", isolation ? "ON (safety at 60, hog at 55)"
                                                       : "OFF (control run: safety at 30, hog at 55)");
@@ -385,7 +406,8 @@ int main(int argc, char **argv)
             fprintf(f, "fault=%s isolation=%s stops=%u deadman=%u latches=%u disconnects=%u "
                        "detect_ms=%.2f stop_ms=%.2f worst_stop_ms=%.2f cmds=%u ticks=%u scoid=%d hb_age_ms=%.0f "
                        "kill_to_zero_ms=%.2f stops_seen=%d result=%s\n",
-                    mode == MODE_STALL ? "stall" : mode == MODE_SUPERVISOR ? "supervisor" : "kill",
+                    mode == MODE_STALL ? "stall" : mode == MODE_SUPERVISOR ? "supervisor" :
+                    mode == MODE_ROGUE ? "rogue" : mode == MODE_HARSH ? "harsh" : "kill",
                     isolation ? "on" : "off",
                     pst.stops, pst.deadman_trips,
                     tel->latches, tel->disconnects, tel->stop_detect_ms,

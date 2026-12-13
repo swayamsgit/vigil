@@ -18,6 +18,10 @@ import statistics
 import sys
 import datetime
 
+# Runs whose result is the point of the run either way: the harsh control is
+# the one expected to miss, so it is reported and not gated.
+INFORMATIONAL = ("harsh-control",)
+
 REASONS = {
     0: "none",
     1: "planner died",
@@ -117,8 +121,8 @@ def main():
         for s in r["stops"]:
             by_reason.setdefault(s["reason_name"], []).append(s["latency_ms"])
 
-    bad = [r for r in runs if r["result"] != "HELD"]
-    no_stop = [r for r in runs if not r["stops"]]
+    bad = [r for r in runs if r["result"] != "HELD" and r["cfg"] not in INFORMATIONAL]
+    no_stop = [r for r in runs if not r["stops"] and r["cfg"] not in INFORMATIONAL]
 
     doc = {
         "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -136,6 +140,11 @@ def main():
             "by_reason": {k: spread(v) for k, v in sorted(by_reason.items())},
             "result": "HELD" if runs and not bad and not no_stop else "MISSED",
         },
+        # what the load that never yields did, kept next to the runs that
+        # have to hold so the two can never be confused
+        "control": {r["cfg"]: {"result": r["result"],
+                               "worst_ms": round(max([s["latency_ms"] for s in r["stops"]] or [0]), 2)}
+                    for r in runs if r["cfg"] in INFORMATIONAL},
     }
 
     with open(out, "w") as f:

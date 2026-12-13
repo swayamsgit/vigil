@@ -28,6 +28,7 @@ static volatile int running = 1;
 static double sink;
 
 static int iso_level;
+static long yield_ns = 100000;   /* 100 us, the polite load */
 
 static void *hog(void *arg)
 {
@@ -46,8 +47,8 @@ static void *hog(void *arg)
          * starves the serial driver, and then there is no console left to
          * read the result from. This still keeps the CPU busy and still
          * outranks everything below it. */
-        {
-            struct timespec ts = { 0, 100000 };   /* 100 us */
+        if (yield_ns > 0) {
+            struct timespec ts = { 0, yield_ns };
             nanosleep(&ts, NULL);
         }
     }
@@ -68,6 +69,7 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--threads") && i + 1 < argc) threads = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--yield-us") && i + 1 < argc) yield_ns = atol(argv[++i]) * 1000L;
     }
     if (threads <= 0) {
         long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
@@ -78,8 +80,8 @@ int main(int argc, char **argv)
     iso_level = (iso > 0) ? vg_priority_env("VG_PRIORITY") : -1;
     tel = vg_telemetry_open(0, 50);
 
-    printf("loadgen: %d spinning threads at priority %d, partitions %s%s\n",
-           threads, HOG_PRIORITY, iso > 0 ? "ON" : "OFF",
+    printf("loadgen: %d spinning threads at priority %d, partitions %s, yielding %ld us%s\n",
+           threads, HOG_PRIORITY, iso > 0 ? "ON" : "OFF", yield_ns / 1000L,
            seconds > 0 ? "" : " (until killed)");
     fflush(stdout);
 

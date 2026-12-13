@@ -75,6 +75,9 @@
     background:#8fc4e8;cursor:pointer;transition:transform .12s,background .2s,box-shadow .2s}
   #led .dot.ctrl{background:transparent;border:1px solid #5f8fae}
   #led .dot:hover{transform:scale(1.9);background:#fff;box-shadow:0 0 10px rgba(180,220,255,.7)}
+  #led .dot.over{background:var(--dead);border:0;width:8px;height:8px;margin:-4px 0 0 -4px;
+    box-shadow:0 0 8px rgba(255,107,107,.75)}
+  #led .dot.over:hover{background:#fff}
   #led .play{position:absolute;top:-4px;bottom:-4px;width:1px;background:#fff;opacity:0;
     transition:opacity .2s,left .18s ease}
   #led .stats{color:var(--dim);letter-spacing:.08em;text-align:right;font-size:10px;white-space:nowrap}
@@ -313,6 +316,7 @@ function build(frames){
     else runs[r].stop = runs[r].stops[runs[r].stops.length-1];
   }
   S.runs = runs;
+  assignCfgs();
   S.mode = 'replay';
   S.t = 0;
   if (WANT_AT !== null) S.t = Math.max(0, Math.min(S.tEnd, parseFloat(WANT_AT)||0));
@@ -585,7 +589,8 @@ function paintPanels(first){
   var line2 = '';
   if (S.mode === 'replay' && S.run){
     var ri = S.runs.indexOf(S.run) + 1;
-    line2 = 'run <b>'+ri+' of '+S.runs.length+'</b> · '+(S.run.iso?'priority isolated':'no isolation');
+    line2 = 'run <b>'+ri+' of '+S.runs.length+'</b> · '+
+            (S.run.cfg ? cfgLabel(S.run.cfg) : (S.run.iso?'priority isolated':'no isolation'));
     if (S.stopIndex >= 0) line2 += ' · stop <b>'+(S.stopIndex+1)+' of '+S.stops.length+'</b>';
   } else if (S.mode === 'live'){
     line2 = 'proposals <b>'+(dec.proposals||0)+'</b> · allowed <b>'+(dec.allowed||0)+
@@ -663,28 +668,44 @@ function paintPanels(first){
 
 /* ---- the ledger ---------------------------------------------------- */
 var COND = [
-  { key:1, name:'planner killed',   note:'connection drops' },
-  { key:2, name:'planner stalled',  note:'heartbeat deadline' },
-  { key:7, name:'safety loop killed', note:'watchdog' },
-  { key:6, name:'deadman',          note:'inside the actuator' }
+  { key:'kill',     name:'planner killed',     note:'connection drops' },
+  { key:'stall',    name:'planner stalled',    note:'heartbeat deadline' },
+  { key:'watchdog', name:'safety loop killed', note:'watchdog' },
+  { key:'rogue',    name:'rogue command',      note:'envelope' },
+  { key:'harsh',    name:'never-yielding load', note:'console starved' }
 ];
+/* Which row a stop belongs to. When the ledger file arrived, the run's own
+   condition name decides; without it, the reason the actuator recorded does. */
+function groupOf(s){
+  if (s.cfg) return s.cfg.split('-')[0];
+  return s.reason === 1 ? 'kill' : s.reason === 2 ? 'stall' :
+         s.reason === 7 ? 'watchdog' : s.reason === 3 ? 'rogue' : 'other';
+}
+function cfgLabel(cfg){
+  if (!cfg) return '';
+  var g = cfg.split('-')[0];
+  var n = { kill:'planner killed', stall:'planner stalled', watchdog:'safety loop killed',
+            rogue:'rogue command', harsh:'never-yielding load' }[g] || g;
+  return n + ' · ' + (/-control$/.test(cfg) ? 'no isolation' : 'priority isolated');
+}
 function buildLedger(){
   var byCond = {};
   S.stops.forEach(function(s, i){
-    (byCond[s.reason] = byCond[s.reason] || []).push({ s:s, i:i });
+    var g = groupOf(s);
+    (byCond[g] = byCond[g] || []).push({ s:s, i:i });
   });
   var max = 20;
-  /* A reason nobody listed still gets a row. A ledger that quietly drops a
+  /* A condition nobody listed still gets a row. A ledger that quietly drops a
      stop is worse than one that admits a path nobody expected. */
   var known = {};
   COND.forEach(function(c){ known[c.key] = 1; });
   Object.keys(byCond).forEach(function(k){
-    if (!known[k]) COND.push({ key: parseInt(k,10), name: byCond[k][0].s.reason_name, note: 'unlisted path' });
+    if (!known[k]) COND.push({ key: k, name: k, note: 'unlisted path' });
   });
   /* rows with nothing in them are noise, except the three paths this build
      exists to demonstrate: those stay even when a build made none of them */
   var rows = COND.filter(function(c){
-    return (byCond[c.key] || []).length || c.key === 1 || c.key === 2 || c.key === 7;
+    return (byCond[c.key] || []).length || c.key === 'kill' || c.key === 'stall' || c.key === 'watchdog';
   });
   var html = rows.map(function(c){
     var list = byCond[c.key] || [];
@@ -694,9 +715,10 @@ function buildLedger(){
     var med = lats.length ? lats[Math.floor(lats.length/2)] : 0;
     var mx  = lats.length ? lats[lats.length-1] : 0;
     var dots = list.map(function(o){
+      var over = o.s.latency > max;
       var pct = Math.max(0.5, Math.min(100, (o.s.latency/max)*100));
-      return '<span class="dot'+(o.s.iso?'':' ctrl')+'" id="dot-'+o.i+'" style="left:'+pct.toFixed(2)+
-             '%" data-i="'+o.i+'" title=""></span>';
+      return '<span class="dot'+(o.s.iso?'':' ctrl')+(over?' over':'')+'" id="dot-'+o.i+
+             '" style="left:'+pct.toFixed(2)+'%" data-i="'+o.i+'" title=""></span>';
     }).join('');
     var ticks = '';
     for (var t=0;t<=20;t+=5) ticks += '<span class="tick" style="left:'+(t/max*100)+'%"></span>';
@@ -720,8 +742,8 @@ function buildLedger(){
   Array.prototype.forEach.call(el.ledrows.querySelectorAll('.dot'), function(dot){
     dot.addEventListener('mouseenter', function(ev){
       var i = parseInt(dot.dataset.i, 10), s = S.stops[i];
-      el.tip.textContent = s.latency.toFixed(2)+' ms · '+s.reason_name+' · '+
-                           (s.iso?'isolated':'no isolation')+' · run '+(s.run+1);
+      el.tip.textContent = s.latency.toFixed(2)+' ms · '+(cfgLabel(s.cfg) || s.reason_name)+
+                           ' · run '+(s.run+1);
       el.tip.classList.add('on');
       var r = dot.getBoundingClientRect();
       el.tip.style.left = Math.max(8, r.left - 40) + 'px';
@@ -771,7 +793,16 @@ window.addEventListener('keydown', function(e){
 });
 
 /* ---- sources ------------------------------------------------------- */
-var BUILD = { ledger:'', source:'' };
+var BUILD = { ledger:'', source:'', cfgs:null };
+function assignCfgs(){
+  if (!BUILD.cfgs || !S.runs.length || BUILD.cfgs.length !== S.runs.length) return false;
+  for (var i=0;i<BUILD.cfgs.length;i++){
+    var cfg = BUILD.cfgs[i];
+    S.runs[i].cfg = cfg;
+    for (var k=0;k<S.runs[i].stops.length;k++) S.runs[i].stops[k].cfg = cfg;
+  }
+  return true;
+}
 function setBuild(){
   el.build.textContent = [BUILD.ledger, BUILD.source].filter(Boolean).join(' · ');
 }
@@ -810,6 +841,13 @@ fetch(RUNSURL || 'runs.json', {cache:'no-store'})
     if (s.stops) bits.push('ledger ' + s.stops + ' stops');
     if (s.worst_ms) bits.push('worst ' + s.worst_ms.toFixed(2) + ' ms of 20');
     if (bits.length){ BUILD.ledger = bits.join(' · '); setBuild(); }
+    /* The ledger file lists the runs in the order the guest made them, and so
+       does the recording. When the two agree, every run gets its condition
+       name and the ledger is grouped by condition rather than by reason. */
+    if (d.runs && d.runs.length){
+      BUILD.cfgs = d.runs.map(function(r){ return r.cfg; });
+      if (assignCfgs() && S.mode === 'replay'){ buildLedger(); paintPanels(false); }
+    }
   })
   .catch(function(){});
 

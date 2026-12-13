@@ -67,6 +67,22 @@ its decision, so the kill run reports two numbers, the stop it made (decision
 to zero) and the kill to zero, which is bounded by that window plus its 20 ms
 check tick.
 
+### The load the priority gap is for
+
+The recorded runs use a hog that yields for 100 microseconds in every
+millisecond, because a load that never yields also starves the serial console
+and the interface, and a run with no output is not evidence. Two runs use the
+load the guarantee actually exists for: `--fault harsh` runs the same timeline
+with `loadgen --yield-us 0`, once with the priority gap and once without.
+
+With the gap, the safety loop at priority 60 preempts the hog and the stop
+lands in the same few milliseconds as every other run. Without it the loop,
+the plant and the watchdog are all below the hog, nothing runs for the six
+seconds the load holds the CPU, and the machine is brought to zero afterwards
+by the plant's deadman. That run's verdict is MISSED, and it is published next
+to the ones that held. The gate does not require it to pass; it requires it to
+be reported.
+
 The isolated and unisolated numbers change order between runs, so the
 difference between the two conditions on this guest is noise. The watchdog
 runs are the slowest of the three paths on purpose: the kill reached the

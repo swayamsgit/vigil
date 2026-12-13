@@ -46,13 +46,22 @@ run() {
 REPS=3
 r=1
 while [ "$r" -le "$REPS" ]; do
-    run kill-iso      "$r"
-    run kill-control  "$r" --no-isolation
-    run stall-iso     "$r" --fault stall
-    run stall-control "$r" --no-isolation --fault stall
-    run watchdog      "$r" --fault supervisor
+    run kill-iso       "$r"
+    run kill-control   "$r" --no-isolation
+    run stall-iso      "$r" --fault stall
+    run stall-control  "$r" --no-isolation --fault stall
+    run watchdog       "$r" --fault supervisor
+    run rogue-iso      "$r" --fault rogue
+    run rogue-control  "$r" --no-isolation --fault rogue
     r=$((r + 1))
 done
+
+# The load the priority gap exists for: a hog that never yields. Everything
+# below it starves, including the serial console and the interface, so these
+# two runs are recorded only by the launcher's own verdict at the end. They go
+# last so a starved console cannot hold up anything that matters.
+run harsh-iso     1 --fault harsh
+run harsh-control 1 --fault harsh --no-isolation
 
 echo "=== VIGIL: done ==="
 EOS
