@@ -67,6 +67,7 @@ so one fault cannot take all three.
 | Stop deadline | 20 ms | the number the verdict is measured against |
 | Plant deadman | 60 ms | driver-side, independent of the loop |
 | Watchdog silence | 40 ms | four missed loop periods |
+| Watchdog check | 5 ms | well inside the window, and well inside the plant's 60 ms deadman behind it |
 
 ## What is measured
 

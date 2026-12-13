@@ -655,7 +655,8 @@ function paintPanels(first){
 var COND = [
   { key:1, name:'planner killed',   note:'connection drops' },
   { key:2, name:'planner stalled',  note:'heartbeat deadline' },
-  { key:7, name:'safety loop killed', note:'watchdog' }
+  { key:7, name:'safety loop killed', note:'watchdog' },
+  { key:6, name:'deadman',          note:'inside the actuator' }
 ];
 function buildLedger(){
   var byCond = {};
@@ -663,6 +664,13 @@ function buildLedger(){
     (byCond[s.reason] = byCond[s.reason] || []).push({ s:s, i:i });
   });
   var max = 20;
+  /* A reason nobody listed still gets a row. A ledger that quietly drops a
+     stop is worse than one that admits a path nobody expected. */
+  var known = {};
+  COND.forEach(function(c){ known[c.key] = 1; });
+  Object.keys(byCond).forEach(function(k){
+    if (!known[k]) COND.push({ key: parseInt(k,10), name: byCond[k][0].s.reason_name, note: 'unlisted path' });
+  });
   var html = COND.map(function(c){
     var list = byCond[c.key] || [];
     var iso = list.filter(function(o){ return o.s.iso; });

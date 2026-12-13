@@ -30,10 +30,18 @@ static uint64_t last_alive_ns;
  * timeout was never armed, so a silent supervisor looked exactly like a
  * busy one. A thread that sleeps and pulses is a clock that cannot be
  * disarmed by anything the supervisor does. */
+/* How often the silence is checked. It has to be well inside the window it
+ * watches, and well inside the plant's own 60 ms deadman behind it: at 20 ms
+ * the check landed on the same tick as the deadman, and two of three kill runs
+ * were stopped by the deadman instead of the watchdog. The window is still
+ * 40 ms; this only stops the granularity of the check from deciding which
+ * authority gets there first. */
+#define VG_WATCHDOG_TICK_MS 5
+
 static void *check_thread(void *arg)
 {
     int      coid   = (int)(intptr_t)arg;
-    uint64_t period = (uint64_t)(VG_WATCHDOG_MS / 2) * 1000000ull;
+    uint64_t period = (uint64_t)VG_WATCHDOG_TICK_MS * 1000000ull;
     uint64_t next   = vg_now_ns() + period;
 
     for (;;) {
@@ -89,8 +97,8 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    printf("watchdog: armed, %d ms silence trips it, partitions %s\n",
-           VG_WATCHDOG_MS, iso > 0 ? "ON" : "OFF");
+    printf("watchdog: armed, %d ms silence trips it, checked every %d ms, partitions %s\n",
+           VG_WATCHDOG_MS, VG_WATCHDOG_TICK_MS, iso > 0 ? "ON" : "OFF");
     fflush(stdout);
 
     /* Not armed until the supervisor has spoken once. A watchdog that trips

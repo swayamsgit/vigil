@@ -279,8 +279,8 @@ int main(int argc, char **argv)
             }
         }
         printf("launch: supervisor dead, actuator at zero %.2f ms after the kill "
-               "(watchdog window %d ms, check tick %d ms, bound %d ms)\n",
-               kill_to_zero_ms, VG_WATCHDOG_MS, VG_WATCHDOG_MS / 2, VG_WATCHDOG_MS + 35);
+               "(watchdog window %d ms, bound %d ms)\n",
+               kill_to_zero_ms, VG_WATCHDOG_MS, VG_WATCHDOG_MS + 35);
         fflush(stdout);
     } else {
         printf("launch: T+14  FAULT 3: killing the vision process while the CPU is starved\n"); fflush(stdout);
