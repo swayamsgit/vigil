@@ -90,7 +90,24 @@ takes the evidence with it. That is why the recorded runs are polite, and it
 is why this entry does not quote a number for the case it cannot show. The
 mode stays in the launcher for anyone who wants to watch it happen.
 
-The isolated and unisolated numbers change order between runs, so the
+### What the priority gap does buy
+
+The stop latency does not separate the two conditions, but the loop's own wake
+jitter does. Read from the published recording of this build, grouping frames
+per run and taking each run's worst wake: median across the three runs, 23.31
+ms isolated against 27.98 ms control for the kill fault, 22.90 against 28.41
+for the stall, and 21.84 against 26.36 for the rogue command. Every pair runs
+the same way, which is what a priority gap should look like: the loop is late
+less often when nothing below it can take the CPU.
+
+The numbers are noisy in a way the deadline is not. One isolated run recorded a
+52.5 ms wake with 614 overruns while its neighbours sat near 22 ms, because the
+guest itself is a process on a shared CI runner and the host preempts it
+whenever it likes. That is stated here rather than averaged away, and it is the
+reason the entry quotes a deadline it held 22 times instead of a jitter bound it
+cannot promise.
+
+The isolated and unisolated stop numbers change order between runs, so the
 difference between the two conditions on this guest is noise. The watchdog
 runs are the slowest of the three paths on purpose: the kill reached the
 actuator at zero in 47.7 to 51.7 ms, of which 40 ms is the watchdog's own
