@@ -260,7 +260,12 @@ function build(frames){
   for (var i=0;i<frames.length;i++){
     var f = frames[i], d = f.data || {};
     var up = d.uptime_s || 0;
-    var st = (d.decisions && d.decisions.stops) || 0;
+    /* Two counters say how many stops happened. The supervisor's dies with
+       the supervisor, which is exactly what the watchdog run does, so the
+       actuator's own counter is the one that decides. */
+    var dst = (d.decisions && d.decisions.stops) || 0;
+    var pst = (d.plant && d.plant.stops) || 0;
+    var st = Math.max(dst, pst);
     var fresh = !cur || up < (prevUp===null?up:prevUp) - 0.4 || st < prevStops
                 || (i>0 && f.t - frames[i-1].t > 6);
     if (fresh){
@@ -272,7 +277,8 @@ function build(frames){
     cur.frames.push(f);
     if (d.isolation) cur.iso = d.isolation.active ? 1 : 0;
     if (st > prevStops){
-      var sp = d.stop || {};
+      var sp = d.stop || {}, plant = d.plant || {};
+      var byPlant = pst >= dst && pst > 0;
       var mv = d.machine || {};
       /* the sample that carries the new stop counter is also the sample
          where the actuator is already at zero. The speed that matters is the
@@ -282,8 +288,11 @@ function build(frames){
       for (var b = i; b > 0 && b > i-10 && v === 0; b--)
         v = Math.abs(((frames[b].data.machine)||{}).applied_velocity || 0);
       var stop = {
-        t: f.t, run: runs.length-1, latency: sp.last_ms || 0,
-        reason: sp.reason || 0, reason_name: sp.reason_name || REASON[sp.reason||0],
+        t: f.t, run: runs.length-1,
+        latency: byPlant ? (plant.last_ms || 0) : (sp.last_ms || 0),
+        reason: byPlant ? (plant.reason || 0) : (sp.reason || 0),
+        reason_name: byPlant ? (plant.reason_name || REASON[plant.reason||0])
+                             : (sp.reason_name || REASON[sp.reason||0]),
         iso: cur.iso, pos: mv.position || 0, vel: v, i:i
       };
       cur.stops.push(stop); S.stops.push(stop);
@@ -561,7 +570,8 @@ function paintPanels(first){
   if (S.mode === 'boot'){ word='CONNECTING'; sub='waiting for the first frame'; }
   else if (S.frozen){
     word = 'FROZEN'; cls='frozen';
-    sub = 'at <b>'+S.vel.toFixed(2)+' m/s</b> · actuator zero <b>'+(stop.last_ms||0).toFixed(2)+' ms</b> after the decision';
+    var lat = (S.run && S.run.stop) ? S.run.stop.latency : (stop.last_ms||0);
+    sub = 'at <b>'+S.vel.toFixed(2)+' m/s</b> · actuator zero <b>'+lat.toFixed(2)+' ms</b> after the decision';
   } else if (S.mode === 'live'){
     word = 'TRACKING'; sub = 'every servo cycle inside the deadline';
   } else {
@@ -671,7 +681,12 @@ function buildLedger(){
   Object.keys(byCond).forEach(function(k){
     if (!known[k]) COND.push({ key: parseInt(k,10), name: byCond[k][0].s.reason_name, note: 'unlisted path' });
   });
-  var html = COND.map(function(c){
+  /* rows with nothing in them are noise, except the three paths this build
+     exists to demonstrate: those stay even when a build made none of them */
+  var rows = COND.filter(function(c){
+    return (byCond[c.key] || []).length || c.key === 1 || c.key === 2 || c.key === 7;
+  });
+  var html = rows.map(function(c){
     var list = byCond[c.key] || [];
     var iso = list.filter(function(o){ return o.s.iso; });
     var ctrl = list.filter(function(o){ return !o.s.iso; });
