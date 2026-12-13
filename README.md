@@ -55,16 +55,16 @@ outside the envelope (the envelope rule), and the safety loop itself is killed
 <!-- ledger:start -->
 | Condition | n | min | median | p95 | max |
 |---|---|---|---|---|---|
-| planner killed, priority isolated | 3 | 2.70 ms | 2.91 ms | 3.79 ms | 3.79 ms |
-| planner killed, no isolation | 3 | 1.88 ms | 1.90 ms | 4.86 ms | 4.86 ms |
-| planner stalled, priority isolated | 3 | 2.96 ms | 11.91 ms | 13.91 ms | 13.91 ms |
-| planner stalled, no isolation | 3 | 2.85 ms | 2.91 ms | 7.94 ms | 7.94 ms |
-| rogue command, priority isolated | 3 | 3.92 ms | 5.87 ms | 6.98 ms | 6.98 ms |
-| rogue command, no isolation | 3 | 1.90 ms | 2.90 ms | 4.88 ms | 4.88 ms |
-| safety loop killed, watchdog only | 3 | 1.00 ms | 5.00 ms | 5.01 ms | 5.01 ms |
-| **all stops** | **21** | **1.00 ms** | **3.79 ms** | **11.91 ms** | **13.91 ms** |
+| planner killed, priority isolated | 4 | 2.71 ms | 3.33 ms | 4.90 ms | 4.90 ms |
+| planner killed, no isolation | 3 | 2.86 ms | 3.26 ms | 3.65 ms | 3.65 ms |
+| planner stalled, priority isolated | 3 | 2.89 ms | 7.04 ms | 10.92 ms | 10.92 ms |
+| planner stalled, no isolation | 3 | 8.86 ms | 10.73 ms | 10.98 ms | 10.98 ms |
+| rogue command, priority isolated | 3 | 3.87 ms | 4.80 ms | 7.77 ms | 7.77 ms |
+| rogue command, no isolation | 3 | 3.92 ms | 5.87 ms | 5.93 ms | 5.93 ms |
+| safety loop killed, watchdog only | 3 | 2.94 ms | 3.00 ms | 4.98 ms | 4.98 ms |
+| **all stops** | **22** | **2.71 ms** | **4.36 ms** | **10.92 ms** | **10.98 ms** |
 
-Build `abe287a`, run `49172685189`: 21 runs of the guest, 21 stops at the actuator, every one of them inside the 20 ms deadline. The same numbers are published as `runs.json` next to the interface.
+Build `adfeffe`, run `49174961814`: 21 runs of the guest, 22 stops at the actuator, every one of them inside the 20 ms deadline. The same numbers are published as `runs.json` next to the interface.
 
 <!-- ledger:end -->
 
