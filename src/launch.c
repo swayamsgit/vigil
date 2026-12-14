@@ -147,6 +147,8 @@ static uint32_t harsh_window_ms;
 static double   harsh_fault_to_zero = -1.0, harsh_first_latency = -1.0;
 static int      harsh_first_reason = VG_STOP_NONE;
 static double   harsh_end_velocity = -1.0;
+static int      harsh_load_took_cpu;
+static double   harsh_kill_to_zero = -1.0;
 static int      harsh_ok;
 
 static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
@@ -205,6 +207,19 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
         nanosleep(&settle, NULL);
     }
 
+    /* The precondition, checked rather than assumed: is the CPU actually
+     * gone? The planner proposes at 20 Hz while it is running, so sixty
+     * milliseconds with no new proposal is the planner not running. If it is
+     * still proposing, the load did not take the CPU, nothing injected now
+     * would measure anything, and the run says so instead of reporting a
+     * deadline it was never asked to hold. */
+    {
+        uint32_t proposals_before = tel ? tel->proposals : 0;
+        struct timespec ts = { 0, 60000000 };
+        nanosleep(&ts, NULL);
+        harsh_load_took_cpu = (tel && tel->proposals == proposals_before);
+    }
+
     /* The fault lands inside the window, so what is measured is the loop's
      * response to a real process death while the CPU is already gone. */
     kill_ns = vg_now_ns();
@@ -253,7 +268,10 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
      * dies of starvation a hundred milliseconds before anyone kills it, and
      * which of the two notices first is not the question this run asks. */
     harsh_stops_in_window = 0;
+    harsh_kill_to_zero = -1.0;
     for (int i = 0; i < stop_n; i++) {
+        if (stop_log[i].zero_ns >= kill_ns && harsh_kill_to_zero < 0.0)
+            harsh_kill_to_zero = (double)(stop_log[i].zero_ns - kill_ns) / 1e6;
         if (stop_log[i].zero_ns >= hog_start && stop_log[i].zero_ns <= hog_end) {
             harsh_stops_in_window++;
             if (harsh_fault_to_zero < 0.0) {
@@ -281,6 +299,10 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
     else
         printf("launch:   no stop at the actuator inside the window\n");
     printf("launch:   the actuator at the end of the window: %.2f m/s\n", harsh_end_velocity);
+    printf("launch:   the load took the CPU (no proposals in 60 ms): %s\n",
+           harsh_load_took_cpu ? "yes" : "NO - this run measured nothing");
+    if (harsh_kill_to_zero >= 0.0)
+        printf("launch:   the kill to actuator zero: %.2f ms\n", harsh_kill_to_zero);
     fflush(stdout);
 
     if (k->loadgen > 0) {
@@ -288,9 +310,16 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
         k->loadgen = -1;
     }
 
-    harsh_ok = (harsh_stops_in_window >= 1)
+    /* Strict on purpose. The run only counts if the load really took the
+     * CPU, the machine was stopped by the planner going away rather than by
+     * something else, the actuator was at zero when the window closed, and
+     * the loop kept at least 95% of its clock while it was starved. */
+    harsh_ok = harsh_load_took_cpu
+            && (harsh_stops_in_window >= 1)
+            && (harsh_first_reason == VG_STOP_VISION_DIED
+                || harsh_first_reason == VG_STOP_HEARTBEAT_LOST)
             && (harsh_first_latency >= 0.0 && harsh_first_latency <= (double)VG_STOP_DEADLINE_MS)
-            && (harsh_ticks >= harsh_expected * 9u / 10u)
+            && (harsh_ticks >= (harsh_expected * 95u) / 100u)
             && (harsh_end_velocity == 0.0);
 }
 
@@ -579,6 +608,7 @@ verdict:
         printf("stops in window       %u\n", harsh_stops_in_window);
         printf("load to zero          %.2f ms (stamped inside the window)\n", harsh_fault_to_zero);
         printf("actuator at close     %.2f m/s\n", harsh_end_velocity);
+        printf("load took the CPU     %s\n", harsh_load_took_cpu ? "yes" : "NO");
         printf("stop reason           %s\n", vg_stop_reason_name(harsh_first_reason));
         printf("decision to zero      %.2f ms\n", harsh_first_latency);
     }
