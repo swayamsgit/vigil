@@ -101,6 +101,12 @@ tr.miss td.hi{color:var(--mid)}
  .read .v{font-size:17px}
  .sig{padding:44px 16px 30px 92px;grid-template-columns:1fr;gap:16px}
 }
+/* The hero is laid out on a 1440x900 canvas in absolute pixels. Below that
+   height the number collides with the copy above it and the wordmark runs off
+   the right edge, so the hero is scaled as a whole rather than rearranged:
+   the same design, smaller, with nothing moved relative to anything else. */
+@media (max-height:899px){.hero{zoom:.8;height:calc(100vh / .8)}}
+@media (max-height:719px){.hero{zoom:.7;height:calc(100vh / .7)}}
 @media (prefers-reduced-motion: reduce){.word{font-variation-settings:'wght' 900,'wdth' 122!important}.arm{transform:scale(1.055)}}
 </style></head>
 <body>
