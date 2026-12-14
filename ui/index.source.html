@@ -395,13 +395,13 @@ pre.code .cm{color:#3F424A}
     <line class="rail" x1="210" y1="58" x2="790" y2="58"/>
     <g id="stvA"></g>
     <text class="v" x="800" y="54" id="stvAv">1,271</text>
-    <text class="cap2" x="800" y="70">of 1,206</text>
+    <text class="cap2" x="800" y="70" id="stvAn">of 1,206</text>
     <text class="cap" x="0" y="122">GAP REMOVED</text>
     <text class="cap2" x="0" y="138">loop at 30</text>
     <line class="rail" x1="210" y1="130" x2="790" y2="130"/>
     <g id="stvB"></g>
     <text class="v" x="800" y="126" id="stvBv">71</text>
-    <text class="cap2" x="800" y="142">of 1,206</text>
+    <text class="cap2" x="800" y="142" id="stvBn">of 1,206</text>
     <text class="cap" x="0" y="200">STOPPED BY</text>
     <line class="ax" x1="210" y1="206" x2="790" y2="206"/>
     <line class="stop" id="stvDL" x1="267" y1="196" x2="267" y2="216"/>
@@ -423,7 +423,7 @@ pre.code .cm{color:#3F424A}
     <div data-rev><div class="k">the machine stopped at</div><div class="v" id="fDm">74<u>ms · deadman</u></div></div>
     <div data-rev><div class="k">velocity held until then</div><div class="v" id="fV">0.53<u>m/s</u></div></div>
   </div>
-  <p class="sub" data-rev style="margin-top:34px;max-width:660px">The machine does not keep moving: three separate processes hold stop authority, and the plant's own 60 ms deadman sits inside the actuator driver, where it does not need the supervisor to be sane or alive. What the control run shows is narrower and worse. The guard under test was not running. It woke 11.89 s after the fault, found the drive already at zero, and latched a loss it was too late to prevent. At the velocity the arm was holding, that window is 6.3 m of travel, and the only reason it is not is a guard the entry is not claiming.</p>
+  <p class="sub" data-rev style="margin-top:34px;max-width:660px">The machine does not keep moving: three separate processes hold stop authority, and the plant's own 60 ms deadman sits inside the actuator driver, where it does not need the supervisor to be sane or alive. What the control run shows is narrower and worse. The guard under test was not running. It woke <span id="pLate">11.89</span> s after the fault, found the drive already at zero, and latched a loss it was too late to prevent. At the velocity the arm was holding, that window is <span id="pDist">6.3</span> m of travel, and the only reason it is not is a guard the entry is not claiming.</p>
 </section>
 
 <section id="cmp">
@@ -583,7 +583,7 @@ pre.code .cm{color:#3F424A}
     <div data-rev><div class="k">deadline misses</div><div class="v">0<u>in 24 stops</u></div></div>
     <div data-rev><div class="k">memory footprint</div><div class="v">—<u>not measured</u></div></div>
   </div>
-  <p class="sub" data-rev style="margin-top:26px;max-width:660px">The cost the entry can show is the one it measured: one tick thread, a 100 Hz period, and 1,271 wakes in a 12.06 s window while four threads held the CPU without yielding. No memory figure is published, so none is quoted.</p>
+  <p class="sub" data-rev style="margin-top:26px;max-width:660px">The cost the entry can show is the one it measured: one tick thread, a 100 Hz period, and <span id="pTick">1,271</span> wakes in a <span id="pWin">12.06</span> s window while four threads held the CPU without yielding. No memory figure is published, so none is quoted.</p>
 </section>
 
 <section id="guard">
@@ -594,7 +594,7 @@ pre.code .cm{color:#3F424A}
   <div class="reads3" style="margin-top:44px">
     <div data-rev><div class="k">silence that trips it</div><div class="v">40<u>ms</u></div></div>
     <div data-rev><div class="k">how often it checks</div><div class="v">5<u>ms</u></div></div>
-    <div data-rev><div class="k">its stops, three runs</div><div class="v">2.03–5.00<u>ms</u></div></div>
+    <div data-rev><div class="k">its stops, three runs</div><div class="v"><span id="pWd">2.03–5.00</span><u>ms</u></div></div>
     <div data-rev><div class="k">armed when</div><div class="v">after<u>the first pulse</u></div></div>
   </div>
   <div class="fixes">
@@ -692,6 +692,37 @@ async function boot(){
   const ctlCfgs=new Set(Object.entries(R.starvation||{}).filter(([,v])=>v.result!=='HELD').map(([k])=>k));
   const isSup=s=>s.role?s.role==='supervised':!ctlCfgs.has(s.cfg);
   const sup=S.filter(isSup);
+
+  /* Everything the narrative pins to a number reads it from this build's
+     ledger. The prose above each readout says "twelve seconds" and "six
+     percent" because the window is a configured twelve seconds; the numbers
+     themselves are never typed in twice. */
+  {
+    const iso=R.starvation&&R.starvation['harsh-iso'], ctl=R.starvation&&R.starvation['harsh-control'];
+    const ctlStops=S.filter(x=>!isSup(x));
+    const ctlLate=ctlStops.length?Math.max(...ctlStops.map(x=>x.latency_ms)):0;
+    const ctlMin =ctlStops.length?Math.min(...ctlStops.map(x=>x.latency_ms)):0;
+    const vHold=Math.abs((ctlStops[0]&&ctlStops[0].v_before)||0);
+    const exp=(iso&&iso.ticks_expected)||0;
+    const set=(id,v)=>{const el=$(id); if(el) el.textContent=v;};
+    set('stvAv', iso?Number(iso.ticks).toLocaleString('en-US'):'—');
+    set('stvAn','of '+Number(exp).toLocaleString('en-US'));
+    set('stvBn','of '+Number((ctl&&ctl.ticks_expected)||exp).toLocaleString('en-US'));
+    set('stvBv', ctl?String(ctl.ticks):'—');
+    set('stvDMl','plant deadman · '+fmt(ctlMin)+' ms');
+    set('stvSWl','the loop runs · '+(ctlLate/1000).toFixed(2)+' s late');
+    set('pLate',(ctlLate/1000).toFixed(2));
+    set('pDist',(vHold*ctlLate/1000).toFixed(1));
+    set('pTick', iso?Number(iso.ticks).toLocaleString('en-US'):'—');
+    set('pWin', iso?(iso.window_ms/1000).toFixed(2):'—');
+    const rt=$('rTicks'); if(rt&&iso) rt.innerHTML=Number(iso.ticks).toLocaleString('en-US')+'<u>of '+Number(exp).toLocaleString('en-US')+'</u>';
+    const fl=$('fLate'); if(fl) fl.innerHTML=(ctlLate/1000).toFixed(2)+'<u>s late</u>';
+    const fd=$('fDm');   if(fd&&ctl) fd.innerHTML=Math.round(ctl.fault_to_zero_ms)+'<u>ms · deadman</u>';
+    const fv=$('fV');    if(fv) fv.innerHTML=vHold.toFixed(2)+'<u>m/s</u>';
+    const ft=$('fTicks');if(ft&&ctl) ft.innerHTML=ctl.ticks+'<u>of '+Number(ctl.ticks_expected||0).toLocaleString('en-US')+'</u>';
+    const wd=(R.summary.by_cfg||{}).watchdog;
+    if(wd) set('pWd', fmt(wd.min_ms)+'–'+fmt(wd.max_ms));
+  }
   const worst=sup.reduce((a,b)=>b.latency_ms>a.latency_ms?b:a);
   S.feat=worst; const lat=worst.latency_ms;
   $('t1').textContent=R.generated.slice(11,19);

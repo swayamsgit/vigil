@@ -19,7 +19,7 @@
 #define VG_CMD_MAX_AGE_MS    100  /* a proposal older than this is stale   */
 #define VG_PLANT_DEADMAN_MS  60   /* driver-side deadman, independent      */
 #define VG_WATCHDOG_MS       40   /* supervisor silence before it acts     */
-#define VG_HARSH_WINDOW_MS   6000 /* the load that never yields, bounded   */
+#define VG_HARSH_WINDOW_MS  12000 /* the load that never yields, bounded   */
 #define VG_HARSH_THREADS     4    /* spinning threads above the loop       */
 
 /* ---- safety envelope ---------------------------------------------- */

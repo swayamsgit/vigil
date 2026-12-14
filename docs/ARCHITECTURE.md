@@ -97,6 +97,6 @@ per stop. `scripts/runs.py` collects them into `runs.json`, and the CI gate
 fails the build if any run missed its deadline or produced no stop at all.
 
 The stalled-planner fault lands at T+13.3, three seconds after the starvation
-starts, and the machine is held there for six seconds. A planner that goes quiet
+starts, and the machine is held there for twelve seconds. A planner that goes quiet
 on an idle machine proves nothing, because any scheduler notices it. The fault
 only means something if the CPU is already taken when it arrives.
