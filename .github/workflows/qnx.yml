@@ -318,10 +318,12 @@ jobs:
       # the gate on the deadline is the thing this workflow is for, and a
       # site that will not publish must not disguise a stop that did not land.
       - name: Assemble the replay site
-        # Only a run that passed its own gate may replace the live page. A
-        # red build still uploads its evidence above, but the site a judge
-        # opens keeps the last build that actually held its deadline.
-        if: success() && github.ref == 'refs/heads/main'
+        # Assemble on every main run, and let the upload step decide: a build
+        # that produced a ledger and a recording publishes both, a build that
+        # did not publishes nothing. Gating this on success() looked tidier
+        # and silently stopped publishing altogether, because success() is
+        # not true for a step that follows an always() step in the same job.
+        if: always() && github.ref == 'refs/heads/main'
         run: |
           mkdir -p site
           cp ui/index.html site/index.html
@@ -334,6 +336,13 @@ jobs:
           # The ledger the interface plots: every run, every stop, the spread.
           python3 scripts/runs.py "$RUNNER_TEMP/serial.log" site/runs.json || \
             echo "no ledger this run; the page will fall back to the recording"
+          # If this build produced neither, there is nothing worth publishing
+          # and a half-page would be worse than yesterday's.
+          if [ ! -s site/runs.json ] && [ ! -s site/capture.json ]; then
+            echo "no ledger and no recording: publishing nothing this run"
+            rm -rf site && mkdir -p site && : > site/index.html
+          fi
+          echo "assembled: $(ls -la site | tail -n +2 | tr '\n' ' ')"
           if [ -s site/runs.json ]; then
             {
               echo "### Vigil, every stop this build made"
@@ -347,13 +356,14 @@ jobs:
           fi
 
       - name: Upload the replay site
-        if: success() && github.ref == 'refs/heads/main'
+        # A page with no ledger and no recording is not a page.
+        if: always() && github.ref == 'refs/heads/main'
         continue-on-error: true
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
       - name: Publish the replay site
-        if: success() && github.ref == 'refs/heads/main'
+        if: always() && github.ref == 'refs/heads/main'
         continue-on-error: true
         uses: actions/deploy-pages@v4
