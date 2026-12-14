@@ -39,6 +39,7 @@
 
 static volatile int running = 1;
 static double sink;
+static vg_telemetry_t *tel;      /* one block, every thread writes its own field */
 
 static int iso_level;
 static long yield_ns = 100000;   /* 100 us, the polite load */
@@ -52,6 +53,12 @@ static void *hog(void *arg)
 
     sp.sched_priority = (iso_level > 0) ? iso_level : HOG_PRIORITY;
     pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+
+    /* Say so from inside the thread that is about to hold the CPU. A count
+     * of threads that were created is not a count of threads that are
+     * running, and the launcher waits on this one before it injects. */
+    if (tel)
+        __sync_fetch_and_add(&tel->hog_running, 1u);
 
     uint64_t t_end = run_ns ? vg_now_ns() + run_ns : 0;
 
@@ -82,7 +89,6 @@ int main(int argc, char **argv)
     int threads = 0;
     int seconds = 0;
     int iso;
-    vg_telemetry_t *tel;
     struct tms tms;
     clock_t cpu_last;
     uint64_t wall_last;

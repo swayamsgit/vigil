@@ -258,7 +258,8 @@ typedef struct {
 
     /* the starvation window: a load that never yields, bounded in time so
      * the machine can still report what happened while it was closed */
-    uint32_t hog_threads;
+    uint32_t hog_threads;      /* asked for                             */
+    uint32_t hog_running;      /* actually spinning, counted by them    */
     uint64_t hog_start_ns;
     uint64_t hog_end_ns;
     uint32_t ticks_in_window;

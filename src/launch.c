@@ -143,7 +143,9 @@ static void stop(pid_t pid, const char *who)
  * exists again.
  */
 static uint32_t harsh_ticks, harsh_expected, harsh_stops_in_window;
+static uint32_t harsh_window_ms;
 static double   harsh_fault_to_zero = -1.0, harsh_first_latency = -1.0;
+static int      harsh_first_reason = VG_STOP_NONE;
 static int      harsh_ok;
 
 static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
@@ -175,12 +177,21 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
         tel->hog_start_ns = hog_start;
     k->loadgen = start("./loadgen", load_argv, hog_env);
 
-    /* Wait until the hog says it is up. A kill that lands before the load
-     * exists measures nothing at all: the loop would stop inside its
-     * deadline on an idle box, and the control run would hold too. */
-    for (int i = 0; i < 200 && tel && tel->hog_threads == 0; i++)
-        usleep(10000);
-    usleep(100000);
+    /* Wait until the threads are spinning, not merely created: a hog that
+     * has not started is not a load, and a fault injected before it is
+     * measures an idle machine. Then inject at once. The planner's own
+     * heartbeat deadline is 150 ms away, and a fault that lands after it
+     * would be reported as "the planner went quiet" rather than "the
+     * planner was killed" - both true, but only one of them is the fault
+     * this run is for. */
+    {
+        int waited = 0;
+        while (tel && tel->hog_running < (uint32_t)threads && waited < 2000) {
+            struct timespec ts = { 0, 2000000 };
+            nanosleep(&ts, NULL);
+            waited += 2;
+        }
+    }
 
     /* The fault lands inside the window, so what is measured is the loop's
      * response to a real process death while the CPU is already gone. */
@@ -189,13 +200,20 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
     waitpid(k->vision, NULL, 0);
     k->vision = -1;
 
-    /* Outlast the window from the moment the hog started, whatever the
-     * start-up took. */
+    /* Outlast the window on an absolute deadline. usleep() is not a clock:
+     * the first attempt at this waited on a six-second usleep and came back
+     * twelve seconds later, which doubled every tick count in the record. */
     {
-        uint64_t want = hog_start + (uint64_t)(VG_HARSH_WINDOW_MS + 900) * 1000000ull;
-        uint64_t now  = vg_now_ns();
-        if (want > now)
-            usleep((useconds_t)((want - now) / 1000));
+        uint64_t want = hog_start + (uint64_t)(VG_HARSH_WINDOW_MS + 400) * 1000000ull;
+        for (;;) {
+            uint64_t now = vg_now_ns();
+            struct timespec ts;
+            if (now >= want)
+                break;
+            ts.tv_sec  = (time_t)(want / 1000000000ull);
+            ts.tv_nsec = (long)(want % 1000000000ull);
+            clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+        }
     }
     hog_end = vg_now_ns();
 
@@ -211,7 +229,8 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
         harsh_ticks = tel->loop_ticks - ticks_before;
         tel->ticks_in_window = harsh_ticks;
     }
-    harsh_expected = (uint32_t)(VG_HARSH_WINDOW_MS / VG_LOOP_PERIOD_MS);
+    harsh_window_ms = (uint32_t)((hog_end - hog_start) / 1000000ull);
+    harsh_expected  = harsh_window_ms / VG_LOOP_PERIOD_MS;
 
     /* The first stop the actuator made after the kill is the answer. Its
      * stamp was taken inside the window; only the reading of it happened
@@ -223,6 +242,7 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
             if (harsh_fault_to_zero < 0.0) {
                 harsh_fault_to_zero = (double)(stop_log[i].zero_ns - kill_ns) / 1e6;
                 harsh_first_latency = stop_log[i].latency_ms;
+                harsh_first_reason  = stop_log[i].reason;
             }
         }
     }
@@ -231,15 +251,16 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
         tel->stops_in_window = harsh_stops_in_window;
 
     printf("launch: the window is closed; what happened inside it:\n");
-    printf("launch:   %d threads at priority 55 for %d ms, never yielding\n",
-           threads, VG_HARSH_WINDOW_MS);
+    printf("launch:   %d threads at priority 55 for %u ms, never yielding\n",
+           threads, harsh_window_ms);
     printf("launch:   the planner was killed once the hog was up\n");
     printf("launch:   safety loop ran %u ticks of %u expected (%.0f%%)\n",
            harsh_ticks, harsh_expected,
            100.0 * (double)harsh_ticks / (double)(harsh_expected ? harsh_expected : 1));
     printf("launch:   stops at the actuator inside the window: %u\n", harsh_stops_in_window);
     if (harsh_fault_to_zero >= 0.0)
-        printf("launch:   kill to actuator zero: %.2f ms\n", harsh_fault_to_zero);
+        printf("launch:   kill to actuator zero: %.2f ms (stop reason %s)\n",
+               harsh_fault_to_zero, vg_stop_reason_name(harsh_first_reason));
     else
         printf("launch:   kill to actuator zero: no stop inside the window\n");
     fflush(stdout);
@@ -533,11 +554,12 @@ verdict:
         printf("kill to zero          %.2f ms (the watchdog's own window is %d ms)\n",
                kill_to_zero_ms, VG_WATCHDOG_MS);
     if (mode == MODE_HARSH) {
-        printf("starvation window     %d ms, %d threads at 55, no yields\n",
-               VG_HARSH_WINDOW_MS, threads);
+        printf("starvation window     %u ms, %d threads at 55, no yields\n",
+               harsh_window_ms, threads);
         printf("loop ticks in window  %u of %u expected\n", harsh_ticks, harsh_expected);
         printf("stops in window       %u\n", harsh_stops_in_window);
         printf("kill to zero          %.2f ms (stamped inside the window)\n", harsh_fault_to_zero);
+        printf("stop reason           %s\n", vg_stop_reason_name(harsh_first_reason));
         printf("decision to zero      %.2f ms\n", harsh_first_latency);
     }
     printf("stops recorded        %d\n", stop_n);
@@ -585,7 +607,7 @@ verdict:
                     pst.last_stop_latency_ms, pst.worst_stop_latency_ms, pst.commands,
                     tel->loop_ticks, tel->dbg_scoid, tel->dbg_hb_age_ms,
                     kill_to_zero_ms, stop_n,
-                    mode == MODE_HARSH ? VG_HARSH_WINDOW_MS : 0,
+                    mode == MODE_HARSH ? (int)harsh_window_ms : 0,
                     mode == MODE_HARSH ? harsh_ticks : 0,
                     mode == MODE_HARSH ? harsh_expected : 0,
                     mode == MODE_HARSH ? harsh_stops_in_window : 0,
