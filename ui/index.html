@@ -404,7 +404,7 @@ pre.code .cm{color:#3F424A}
 <section id="fail">
   <div class="gut"><b>0005</b><i id="t5">19:39:26Z</i><i>WITHOUT</i></div>
   <div class="eyebrow" data-rev>entry 0005 — without the gap</div>
-  <h2 data-rev>Take the gap away and the loop that stops the machine <em>runs six percent of the time</em>.</h2>
+  <h2 data-rev>Take the gap away and the loop that stops the machine <em id="pct">runs six percent of the time</em>.</h2>
   <p class="sub" data-rev>Twelve seconds of four threads at priority 55 that never yield. The ledger counts the loop's own ticks inside that window, and it records what the machine was stopped by.</p>
   <svg class="starve" id="stv" viewBox="0 0 900 252">
     <text class="cap" x="0" y="50">GAP KEPT</text>
@@ -686,9 +686,9 @@ pre.code .cm{color:#3F424A}
       <div class="n" data-rev><div class="v"><span id="c1">24</span><u>of 24</u></div><div class="k">supervised stops inside 20 ms</div></div>
       <div class="n" data-rev><div class="v"><span id="c2">14.71</span><u>ms</u></div><div class="k">worst stop at the actuator</div></div>
       <div class="n" data-rev><div class="v"><span id="c3">4.52</span><u>ms</u></div><div class="k">median stop</div></div>
-      <div class="n" data-rev><div class="v"><span id="c4">1,271</span><u>ticks</u></div><div class="k">loop wakes in 12.06 s of a load that never yields</div></div>
+      <div class="n" data-rev><div class="v"><span id="c4">1,271</span><u>ticks</u></div><div class="k" id="c4k">loop wakes in 12.06 s of a load that never yields</div></div>
     </div>
-    <div class="cfoot" data-rev>one guest · one boot · run 49329124646 · build 900cde8 · ledger ui/runs.json</div>
+    <div class="cfoot" data-rev id="cfoot">one guest · one boot · run 49329124646 · build 900cde8 · ledger ui/runs.json</div>
   </div>
 </section>
 
@@ -754,6 +754,14 @@ async function boot(){
     const fd=$('fDm');   if(fd&&ctl) fd.innerHTML=Math.round(ctl.fault_to_zero_ms)+'<u>ms · deadman</u>';
     const fv=$('fV');    if(fv) fv.innerHTML=vHold.toFixed(2)+'<u>m/s</u>';
     const ft=$('fTicks');if(ft&&ctl) ft.innerHTML=ctl.ticks+'<u>of '+nf(ctl.ticks_expected||0)+'</u>';
+    /* The percentage in 0005's heading is a measurement too: it is the
+       control's ticks over the ticks the window should have had. */
+    const pct=$('pct');
+    if(pct&&ctl&&ctl.ticks_expected) pct.textContent='runs '+Math.round(100*ctl.ticks/ctl.ticks_expected)+' percent of the time';
+    const c4k=$('c4k');
+    if(c4k&&iso) c4k.textContent='loop wakes in '+(iso.window_ms/1000).toFixed(2)+' s of a load that never yields';
+    const cf=$('cfoot');
+    if(cf) cf.textContent='one guest · one boot · run '+R.run_id+' · build '+String(R.sha||'').slice(0,7)+' · ledger ui/runs.json';
     const wd=(R.summary.by_cfg||{}).watchdog;
     if(wd) set('pWd', fmt(wd.min_ms)+'–'+fmt(wd.max_ms));
   }
