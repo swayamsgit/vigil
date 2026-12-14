@@ -56,6 +56,7 @@ static struct {
     uint64_t zero_ns;     /* the actuator's own stamp for the stop */
     uint32_t idx;         /* the plant's stop counter after it     */
     double   latency_ms;  /* what the plant measured for this stop */
+    double   v_before;    /* what the actuator was doing the instant before */
     int32_t  reason;
 } stop_log[VG_MAX_STOPS];
 static volatile int    stop_n;
@@ -81,6 +82,7 @@ static void *stop_watch(void *arg)
                     stop_log[stop_n].zero_ns    = z;
                     stop_log[stop_n].idx        = s;
                     stop_log[stop_n].latency_ms = t->plant_last_stop_ms;
+                    stop_log[stop_n].v_before   = t->plant_pre_stop_velocity;
                     stop_log[stop_n].reason     = t->plant_reason;
                     stop_n++;
                 }
@@ -554,9 +556,9 @@ verdict:
      * what a night of runs is built out of: one line per stop, so the spread
      * is the measurement and not a summary of it. */
     for (int i = 0; i < stop_n; i++)
-        printf("VIGIL-STOP stop=%u t_ms=%.0f latency_ms=%.2f reason=%d\n",
+        printf("VIGIL-STOP stop=%u t_ms=%.0f latency_ms=%.2f v_before=%.2f reason=%d\n",
                stop_log[i].idx, (double)stop_log[i].t_ns / 1e6,
-               stop_log[i].latency_ms, (int)stop_log[i].reason);
+               stop_log[i].latency_ms, stop_log[i].v_before, (int)stop_log[i].reason);
     fflush(stdout);
     /* The plant is the actuator. Its counters are the ones that matter:
      * whoever noticed the fault, the machine was stopped there. */

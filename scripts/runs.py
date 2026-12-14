@@ -38,7 +38,8 @@ REASONS = {
 }
 
 BEGIN = re.compile(r"VIGIL-RUN-BEGIN cfg=(\S+) rep=(\d+)")
-STOP = re.compile(r"VIGIL-STOP stop=(\d+) t_ms=(-?\d+) latency_ms=([0-9.]+) reason=(\d+)")
+STOP = re.compile(r"VIGIL-STOP stop=(\d+) t_ms=(-?\d+) latency_ms=([0-9.]+)"
+                  r"(?: v_before=(-?[0-9.]+))? reason=(\d+)")
 # The verdict line is key=value throughout, so it is read as a dict rather
 # than by position: a field added to it must never silently shift the ones
 # that were already there.
@@ -83,8 +84,11 @@ def parse(path):
                     "n": int(m.group(1)),
                     "t_ms": int(m.group(2)),
                     "latency_ms": float(m.group(3)),
-                    "reason": int(m.group(4)),
-                    "reason_name": REASONS.get(int(m.group(4)), "?"),
+                    # measured the instant before the stop: a stop is a step
+                    # to zero, and this is the height of the step
+                    "v_before": float(m.group(4)) if m.group(4) is not None else None,
+                    "reason": int(m.group(5)),
+                    "reason_name": REASONS.get(int(m.group(5)), "?"),
                 }
             )
             continue
@@ -128,7 +132,15 @@ def main():
         expect = int(sys.argv[sys.argv.index("--expect") + 1])
 
     runs = parse(log)
-    latencies = [s["latency_ms"] for r in runs for s in r["stops"]]
+    # Two populations, and they must never be added together. A supervised
+    # run is one that has to hold; the control is the same fault with the
+    # guarantee removed, and its numbers are the ones that are supposed to be
+    # bad. A summary that mixed them reported a build HELD next to an
+    # 11.9-second stop, which is true of neither population.
+    held_runs = [r for r in runs if r["cfg"] not in MUST_MISS]
+    ctrl_runs = [r for r in runs if r["cfg"] in MUST_MISS]
+    latencies = [s["latency_ms"] for r in held_runs for s in r["stops"]]
+    ctrl_latencies = [s["latency_ms"] for r in ctrl_runs for s in r["stops"]]
     by_cfg = {}
     for r in runs:
         by_cfg.setdefault(r["cfg"], []).extend(s["latency_ms"] for s in r["stops"])
@@ -151,13 +163,23 @@ def main():
         "watchdog_ms": 40,
         "runs": runs,
         "summary": {
-            "runs": len(runs),
+            "runs": len(held_runs),
             "stops": len(latencies),
             "worst_ms": round(max(latencies), 2) if latencies else None,
+            "median_ms": round(statistics.median(latencies), 2) if latencies else None,
             "all": spread(latencies),
             "by_cfg": {k: spread(v) for k, v in sorted(by_cfg.items())},
             "by_reason": {k: spread(v) for k, v in sorted(by_reason.items())},
-            "result": "HELD" if runs and not bad and not no_stop else "MISSED",
+            # the supervised runs, and only those
+            "result": "HELD" if held_runs and not bad and not no_stop else "MISSED",
+            # the control, which is supposed to be the bad one
+            "control_runs": len(ctrl_runs),
+            "control_stops": len(ctrl_latencies),
+            "control_worst_ms": round(max(ctrl_latencies), 2) if ctrl_latencies else None,
+            "control_result": ("MISSED" if ctrl_runs and all(r["result"] == "MISSED" for r in ctrl_runs)
+                               else ("HELD" if ctrl_runs else None)),
+            "total_runs": len(runs),
+            "total_stops": len(latencies) + len(ctrl_latencies),
         },
         # the starvation pair: what the load that never yields did, kept next
         # to the runs that have to hold so the two can never be confused

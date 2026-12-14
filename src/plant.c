@@ -47,6 +47,7 @@ static struct {
     int32_t  stop_reason;
     uint64_t last_cmd_ns;
     double   last_stop_latency_ms;
+    double   pre_stop_velocity;
     double   worst_stop_latency_ms;
     uint64_t last_stop_ns;      /* absolute: when the actuator reached zero */
     uint64_t started_ns;
@@ -72,6 +73,10 @@ static void plant_stop_locked(int32_t reason, uint64_t trigger_ns)
     uint64_t now = vg_now_ns();
     double latency = vg_ms_between(trigger_ns ? trigger_ns : now, now);
 
+    /* What the machine was doing the instant before the stop. A stop is a
+     * step to zero, not a ramp, and a page that draws it as a ramp is
+     * drawing something nobody measured. */
+    g.pre_stop_velocity = g.applied;
     g.applied = 0.0;
     g.velocity = 0.0;
     g.command = 0.0;
@@ -297,6 +302,7 @@ static void *plant_thread(void *arg)
             tel->plant_last_stop_ms  = g.last_stop_latency_ms;
             tel->plant_worst_stop_ms = g.worst_stop_latency_ms;
             tel->plant_last_stop_ns  = g.last_stop_ns;
+            tel->plant_pre_stop_velocity = g.pre_stop_velocity;
             tel->plant_reason      = g.stop_reason;
             vg_tel_end(tel);
         }

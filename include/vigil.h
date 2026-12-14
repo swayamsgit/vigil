@@ -299,6 +299,7 @@ typedef struct {
     double   plant_worst_stop_ms;
     int32_t  plant_reason;
     uint64_t plant_last_stop_ns;   /* when the actuator actually reached zero */
+    double   plant_pre_stop_velocity; /* what it was doing the instant before */
 
     /* the starvation window: a load that never yields, bounded in time so
      * the machine can still report what happened while it was closed */
