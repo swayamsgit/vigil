@@ -96,6 +96,11 @@ def parse(path):
         if m:
             f = verdict_fields(line)
             cur["result"] = f.get("result")
+            # Which population this run belongs to. The page has to tell the
+            # supervised runs from the control, and "isolation off" is not
+            # the same question: the polite-load control runs still have the
+            # supervisor, they just have it at a lower priority.
+            cur["role"] = "control" if cur["cfg"] in MUST_MISS else "supervised"
             cur["fault"] = f.get("fault")
             cur["isolation"] = f.get("isolation")
             cur["detect_ms"] = float(f.get("detect_ms", "0"))

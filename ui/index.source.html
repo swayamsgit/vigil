@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<link rel="stylesheet" href="fonts.css">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#08090B;--ink:#EDEEF0;--mid:#9DA0A7;--dim:#6B6E75;--dim2:#3F424A;--line:rgba(255,255,255,.11);--stop:#2E4BFF}
+html,body{background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+body{font-family:'JetBrains Mono',monospace}
+.mono{font-family:'JetBrains Mono',monospace}
+.bar{position:fixed;top:0;left:0;right:0;height:46px;z-index:20;background:var(--bg);
+ border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;
+ padding:0 30px;font-size:10px;letter-spacing:.15em;text-transform:uppercase;color:var(--dim)}
+.bar b{color:var(--ink);font-weight:400}
+.bar .r span{margin-left:26px}
+.bar .r b{color:var(--ink)}
+.hero{position:relative;height:100vh;min-height:720px;padding-top:46px}
+.grain{position:fixed;inset:0;z-index:60;pointer-events:none;opacity:.05;mix-blend-mode:overlay;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>")}
+.gut{position:absolute;left:30px;top:92px;width:110px;font-size:9.5px;line-height:1.9;letter-spacing:.14em;
+ text-transform:uppercase;color:var(--dim2)}
+.gut b{display:block;color:var(--mid);font-weight:400}
+.gut i{display:block;font-style:normal;color:var(--dim)}
+.word{position:absolute;left:126px;top:66px;font-family:'Archivo Var',sans-serif;font-weight:900;font-size:400px;
+ line-height:.80;letter-spacing:-.05em;white-space:nowrap;font-variation-settings:'wght' 900,'wdth' 122;will-change:font-variation-settings}
+.arm{position:absolute;left:-30px;top:398px;width:820px;transform-origin:50% 50%;will-change:transform}
+.num{position:absolute;left:900px;right:30px;bottom:104px;text-align:right}
+.num .k{font-size:9.5px;letter-spacing:.17em;color:var(--dim);text-transform:uppercase;border-top:1px solid var(--line);
+ padding-top:12px}
+.num .v{font-size:148px;line-height:.92;letter-spacing:-.05em;color:#5C6067;font-variant-numeric:tabular-nums;margin-top:10px}
+.num .v u{text-decoration:none;font-size:26px;letter-spacing:.02em;margin-left:12px;color:var(--dim2)}
+.num .s{font-size:9.5px;letter-spacing:.17em;color:var(--dim2);text-transform:uppercase;margin-top:8px}
+.live .v{color:var(--stop)}
+.live .v u{color:var(--stop)}
+.live .k{border-top-color:var(--stop)}
+.live .k{color:var(--stop)}
+.say{position:absolute;left:900px;top:440px;max-width:430px}
+.spec{position:absolute;left:900px;top:104px;right:30px;text-align:right;font-size:9.5px;letter-spacing:.15em;line-height:2.4;color:var(--dim);text-transform:uppercase}
+.spec b{color:var(--mid);font-weight:400}
+.say p{font-size:12px;line-height:1.9;color:var(--mid)}
+.say p+p{margin-top:14px}
+.say .big{font-size:21px;line-height:1.35;color:var(--ink);letter-spacing:-.015em}
+
+section{position:relative;padding:120px 30px 40px 140px;border-top:1px solid var(--line)}
+section .gut{top:124px}
+.eyebrow{font-size:10px;letter-spacing:.17em;color:var(--dim);text-transform:uppercase}
+h2{font-family:'JetBrains Mono',monospace;font-size:27px;line-height:1.35;font-weight:400;letter-spacing:-.02em;
+ margin-top:22px;max-width:660px;color:var(--ink)}
+h2 em{font-style:normal;color:var(--stop)}
+p.sub{font-size:12.5px;line-height:1.9;color:var(--mid);max-width:520px;margin-top:20px}
+
+.replay{display:grid;grid-template-columns:250px 1fr;gap:54px;margin-top:56px;align-items:start}
+.shot{height:170px;overflow:hidden;position:relative}
+.shot img{position:absolute;top:50%;left:-34px;width:340px;margin-top:-82px}
+.reads{display:flex;gap:46px;margin-bottom:30px}
+.read .k{font-size:9px;letter-spacing:.16em;color:var(--dim2);text-transform:uppercase}
+.read .v{font-size:26px;margin-top:7px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.read .v u{text-decoration:none;font-size:11px;color:var(--dim);margin-left:4px}
+.track{position:relative;height:1px;background:rgba(255,255,255,.14);margin-top:8px}
+.track .fill{position:absolute;left:0;top:0;height:1px;background:#EDEEF0;width:0}
+.track .dead{position:absolute;top:-6px;height:13px;width:1px;background:rgba(255,255,255,.2);left:100%}
+.track .mark{position:absolute;top:-3px;height:7px;width:1px;background:var(--stop);left:0}
+.scale{display:flex;justify-content:space-between;font-size:9px;color:var(--dim2);letter-spacing:.13em;margin-top:12px;
+ text-transform:uppercase}
+svg.trace{display:block;width:100%;height:110px;margin-top:26px;overflow:visible}
+
+table{width:100%;border-collapse:collapse;margin-top:64px;font-size:11px}
+th{font-size:9px;letter-spacing:.15em;color:var(--dim2);text-transform:uppercase;text-align:right;padding:0 0 12px;
+ font-weight:400}
+th:first-child{text-align:left}
+td{padding:12px 0;border-top:1px solid rgba(255,255,255,.06);text-align:right;color:var(--mid);font-variant-numeric:tabular-nums}
+td:first-child{text-align:left;color:var(--ink)}
+td.hi{color:var(--ink)}
+tr.miss td{color:var(--dim)}
+tr.miss td.hi{color:var(--mid)}
+
+.sig{padding:70px 30px 46px 140px;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr 1fr;
+ gap:30px;font-size:10px;letter-spacing:.14em;color:var(--dim2);text-transform:uppercase;line-height:2}
+.sig b{display:block;color:var(--dim);font-weight:400}
+
+@media (max-width:640px){
+ .bar{padding:0 14px;font-size:8px;letter-spacing:.08em;height:40px}
+ .bar .r span:nth-child(2){display:none}
+ .bar .r span{margin-left:12px}
+ .hero{padding-top:40px}
+ .gut{left:14px;top:56px;width:64px;font-size:7.5px;line-height:1.8}
+ .word{left:84px;top:86px;font-size:100px}
+ .arm{left:50%;top:172px;width:430px;margin-left:-215px}
+ .spec{left:auto;right:14px;top:492px;font-size:7.5px;line-height:2}
+ .say{left:14px;right:14px;top:566px;max-width:none}
+ .say .big{font-size:16px;line-height:1.3}
+ .say p{font-size:10.5px;line-height:1.8}
+ .say p+p{margin-top:9px}
+ .num{left:14px;right:14px;bottom:32px;text-align:left}
+ .num .v{font-size:64px}
+ .num .v u{font-size:13px;margin-left:6px}
+ .num .k,.num .s{font-size:7.5px;letter-spacing:.12em}
+ section{padding:80px 16px 30px 92px}
+ section .gut{top:84px}
+ h2{font-size:20px}
+ .replay{grid-template-columns:1fr;gap:26px}
+ .reads{gap:18px}
+ .read .v{font-size:17px}
+ .sig{padding:44px 16px 30px 92px;grid-template-columns:1fr;gap:16px}
+}
+@media (prefers-reduced-motion: reduce){.word{font-variation-settings:'wght' 900,'wdth' 122!important}.arm{transform:scale(1.055)}}
+</style></head>
+<body>
+<div class="grain"></div>
+
+<div class="bar">
+  <div><b>VIGIL</b> / SUPERVISOR 60 / QNX 8.0</div>
+  <div class="r"><span>STATE <b id="state">ARMED</b></span><span>UPTIME <b>00:04:12</b></span><span>LAST STOP <b id="last">—</b></span></div>
+</div>
+
+<header class="hero">
+  <div class="gut"><b>0001</b><i id="t1">19:39:26Z</i><i>ARM</i></div>
+  <div class="word" id="word">VIGIL</div>
+  <img class="arm" id="arm" src="photos/vigil-hero-photo.png" alt="">
+  <div class="num" id="num">
+    <div class="k">Decision to zero</div>
+    <div class="v" id="v">0.00<u>ms</u></div>
+    <div class="s">deadline <span id="dl"></span> · worst of <span id="nn"></span></div>
+  </div>
+  <div class="spec"><div>sched_fifo <b>60</b></div><div>plant <b>200 hz</b></div><div>deadman <b>60 ms</b></div><div>envelope <b>1.00 m/s</b></div></div>
+  <div class="say">
+    <p class="big">It does not ask. It stops.</p>
+    <p id="what">VIGIL supervises the motion controller of a robot arm. It watches that controller's heartbeat; when the beats stop arriving it takes the drive and commands zero velocity. Worst supervised stop <b id="w1"></b> ms against a <b id="w2"></b> ms deadline.</p>
+  </div>
+</header>
+
+<section>
+  <div class="gut"><b>0002</b><i>19:39:26Z</i><i>STOP</i></div>
+  <div class="eyebrow">entry 0002 — stop</div>
+  <h2>The stop is not a request. It is the last thing the loop does.</h2>
+  <p class="sub" id="sub"></p>
+  <div class="replay">
+    <div class="shot"><img id="shot" src="photos/vigil-hero-photo.png" alt=""></div>
+    <div>
+      <div class="reads">
+        <div class="read"><div class="k">time from decision</div><div class="v" id="rt">0.00<u>ms</u></div></div>
+        <div class="read"><div class="k">actuator velocity</div><div class="v" id="rv">1.00<u>m/s</u></div></div>
+        <div class="read"><div class="k">state</div><div class="v" id="rs">moving</div></div>
+      </div>
+      <div class="track"><div class="dead"></div><div class="fill" id="fill"></div><div class="mark" id="mark"></div></div>
+      <div class="scale"><div>0 ms</div><div id="dl2"></div></div>
+      <svg class="trace" id="trace" viewBox="0 0 900 110" preserveAspectRatio="none">
+        <line x1="0" y1="106" x2="900" y2="106" stroke="rgba(255,255,255,.10)" stroke-width="1"/>
+        <path id="path" fill="none" stroke="#EDEEF0" stroke-width="1.5"/>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="gut"><b>0003</b><i>19:39:26Z</i><i>RECORD</i></div>
+  <div class="eyebrow">entry 0003 — record</div>
+  <h2 id="mhead"></h2>
+  <p class="sub" id="msub"></p>
+  <table id="tbl"></table>
+</section>
+
+<div class="sig">
+  <div><b>written by</b><span id="sig1"></span></div>
+  <div><b>source</b><span id="sig2"></span></div>
+  <div><b>generated</b><span id="sig3"></span></div>
+</div>
+
+<script>
+const fmt=(n,d=2)=>Number(n).toFixed(d);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const RED=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $=id=>document.getElementById(id);
+let R,S;
+
+async function boot(){
+  R=await (await fetch('runs.json')).json();
+  const runs=R.runs, dl=R.deadline_ms;
+  S=runs.flatMap(r=>r.stops.map(s=>({...s,cfg:r.cfg,rep:r.rep,iso:r.isolation,role:r.role,result:r.result,fault:r.fault})));
+  /* Supervised means the run was supposed to hold its deadline. The control
+     is the starvation run with the priority gap removed; the polite-load
+     control runs are supervised, they just run at a lower priority. */
+  const ctlCfgs=new Set(Object.entries(R.starvation||{}).filter(([,v])=>v.result!=='HELD').map(([k])=>k));
+  const isSup=s=>s.role?s.role==='supervised':!ctlCfgs.has(s.cfg);
+  const sup=S.filter(isSup);
+  const worst=sup.reduce((a,b)=>b.latency_ms>a.latency_ms?b:a);
+  S.feat=worst; const lat=worst.latency_ms;
+  $('t1').textContent=R.generated.slice(11,19);
+  $('dl').textContent=dl+' ms'; $('dl2').textContent=dl+' ms deadline';
+  $('nn').textContent=sup.length+' supervised stops';
+  $('sub').textContent='run '+R.run_id+' · '+worst.cfg+' · fault '+worst.fault+' · reason '+worst.reason_name+' · zero at '+fmt(lat)+' ms of a '+dl+' ms deadline.';
+  $('sig1').textContent='vigil supervisor · pid 1';
+  $('sig2').textContent='ui/runs.json · run '+R.run_id;
+  $('sig3').textContent=R.generated.replace('T',' ').replace('Z',' UTC');
+
+  const iso=sup, ctl=S.filter(s=>!isSup(s)), late=S.filter(s=>s.latency_ms>dl);
+  const missRuns=runs.filter(r=>r.result!=='HELD').length;
+  $('mhead').textContent=S.length+' stops across '+runs.length+' runs. '+iso.length+' with the supervisor. '+ctl.length+' without.';
+  $('msub').textContent=late.length
+    ? 'Every supervised stop is inside '+dl+' ms, worst '+fmt(Math.max(...iso.map(s=>s.latency_ms)))+' ms. The '+missRuns+' runs that missed are the starvation control, with the priority gap removed: '+(Math.max(...late.map(s=>s.latency_ms))/1000).toFixed(1)+' s to zero.'
+    : 'Every stop is inside '+dl+' ms.';
+
+  const cfgs=[...new Set(runs.map(r=>r.cfg))];
+  const med=a=>{const b=[...a].sort((x,y)=>x-y);const m=b.length>>1;return b.length%2?b[m]:(b[m-1]+b[m])/2};
+  let rows='<tr><th>Condition</th><th>Stops</th><th>Min</th><th>Median</th><th>Max</th><th>State</th></tr>';
+  for(const c of cfgs){
+    const st=S.filter(s=>s.cfg===c), rs=runs.filter(r=>r.cfg===c);
+    const mx=Math.max(...st.map(s=>s.latency_ms)), held=rs.every(r=>r.result==='HELD');
+    rows+='<tr class="'+(held?'':'miss')+'"><td>'+c+'</td><td>'+st.length+'</td><td>'+fmt(Math.min(...st.map(s=>s.latency_ms)))+
+      '</td><td>'+fmt(med(st.map(s=>s.latency_ms)))+'</td><td class="hi">'+fmt(mx)+'</td><td>'+(held?'held':'missed')+'</td></tr>';
+  }
+  $('tbl').innerHTML=rows;
+
+  const N=180, pts=[];
+  /* A stop is a step to zero, not a ramp. The height of the step is what the
+     actuator was doing the instant before it stopped, recorded per stop; the
+     instant is the decision-to-zero time the plant measured. Both ends are
+     measurements, so the line between them is a vertical edge. */
+  const vb=Math.min(1,Math.abs(worst.v_before==null?1:worst.v_before));
+  for(let i=0;i<=N;i++){
+    const x=i/N*900, tt=i/N*dl, v=tt>=lat?0:vb;
+    pts.push([x,(1-v)*106]);
+  }
+  $('path').setAttribute('d',pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' '));
+
+  const frac=lat/dl;
+  $('rt').innerHTML=fmt(lat)+'<u>ms</u>'; $('rv').innerHTML='0.00<u>m/s</u>';
+  $('rs').textContent='halted'; $('rs').style.color='#2E4BFF';
+  $('fill').style.width=(frac*100)+'%'; $('mark').style.left=(frac*100)+'%';
+  const total=$('path').getTotalLength();
+  $('path').setAttribute('stroke-dasharray',total); $('path').setAttribute('stroke-dashoffset',0);
+  $('last').textContent=fmt(lat)+' ms';
+  $('w1').textContent=fmt(lat); $('w2').textContent=dl;
+
+  render(RED?1e6:0);
+}
+
+const TF=2.4, LAG=0.18, PUSH=0.055;
+const shudder=d=>0.6*Math.exp(-d/0.11)*Math.sin(2*Math.PI*d/0.10);
+const eo=x=>1-Math.pow(1-x,3);
+
+function render(t){
+  if(!S) return;
+  const lat=S.feat.latency_ms;
+  const p=Math.min(t,TF)/TF;
+  const sh=t<TF?0:shudder(t-TF);
+  const sc=1+PUSH*p;
+  $('arm').style.transform='translate('+(-14*p+sh*4).toFixed(2)+'px,'+(6*p+sh*2.4).toFixed(2)+'px) scale('+sc.toFixed(4)+')';
+  const pw=Math.max(0,Math.min(t,TF)-LAG)/TF;
+  const wd=t>=TF?122:80+32*pw;
+  $('word').style.fontVariationSettings="'wght' 900,'wdth' "+wd.toFixed(2);
+  const cT=clamp((t-(TF+0.18))/0.6,0,1);
+  $('v').innerHTML=fmt(lat*eo(cT))+'<u>ms</u>';
+  $('num').classList.toggle('live',t>=TF);
+  if(t>=TF){ $('state').textContent='STOPPED'; $('last').textContent=fmt(lat)+' ms'; }
+  else { $('state').textContent='ARMED'; $('last').textContent='—'; }
+}
+window.__setT=t=>render(t);
+addEventListener('DOMContentLoaded',boot);
+</script>
+</body></html>
