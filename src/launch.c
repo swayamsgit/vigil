@@ -12,6 +12,8 @@
  *                      leaves the watchdog as the only thing that can stop
  *                      the machine
  * --fault rogue        the planner asks for a velocity outside the envelope
+ * --fault recover      stop the machine, then bring it back under command
+ *                      through vigilctl, with the refusal first
  * --fault harsh        the planner is killed while a load that never yields
  *                      holds the CPU, for a bounded window. The console is
  *                      dark for the whole window, so every line about it is
@@ -45,7 +47,8 @@
 #define HOG_PRIO        55
 #define CONTROL_SAFETY_PRIO 30
 
-enum { MODE_KILL = 0, MODE_STALL = 1, MODE_SUPERVISOR = 2, MODE_ROGUE = 3, MODE_HARSH = 4 };
+enum { MODE_KILL = 0, MODE_STALL = 1, MODE_SUPERVISOR = 2, MODE_ROGUE = 3, MODE_HARSH = 4,
+       MODE_RECOVER = 5 };
 
 /* Every stop the actuator makes, as the launcher saw it. The plant publishes
  * its own counters; this samples them at 1 ms so the spread across a night of
@@ -125,6 +128,84 @@ static void stop(pid_t pid, const char *who)
         printf("launch: %s stopped\n", who);
         fflush(stdout);
     }
+}
+
+/* ---- the way back ---------------------------------------------------
+ *
+ * A safety loop that latches forever is safe and useless: the only way back
+ * is a restart, and nobody restarts a machine mid-job. The way back is an
+ * operator, and the point of this run is that the loop checks the fault for
+ * itself rather than believing the operator.
+ *
+ * T+6  kill the planner, and the machine stops.
+ * T+8  ask to re-arm while the planner is still gone. Refused.
+ * T+10 the planner comes back. Ask again. Accepted.
+ * T+12 the machine is under command again: proposals are being allowed.
+ * T+14 kill the planner a second time. It stops again, inside the deadline.
+ */
+static int      rec_refused, rec_armed;
+static uint32_t rec_allowed_after;
+
+static int run_ctl_arm(const char *why)
+{
+    pid_t pid = fork();
+
+    if (pid == 0) {
+        char *argv[] = { "./vigilctl", "arm", (char *)why, NULL };
+        execv("./vigilctl", argv);
+        _exit(127);
+    }
+    if (pid < 0)
+        return -1;
+    {
+        int st = 0;
+        waitpid(pid, &st, 0);
+        return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    }
+}
+
+static void run_recover(vg_telemetry_t *tel, kids_t *k, const char *adaptive_env)
+{
+    uint32_t allowed_before;
+    int rc;
+
+    printf("launch: T+0   machine running under vision control\n"); fflush(stdout);
+    sleep(6);
+    printf("launch: T+6   FAULT: killing the planner\n"); fflush(stdout);
+    stop(k->vision, "vision");
+    k->vision = -1;
+    sleep(2);
+
+    printf("launch: T+8   stopped. asking to re-arm while the planner is still gone\n");
+    fflush(stdout);
+    rc = run_ctl_arm("re-arm with the planner still gone");
+    rec_refused = (rc == 2);
+    printf("launch: T+8   vigilctl arm -> %s\n",
+           rc == 0 ? "ACCEPTED (wrong)" : rc == 2 ? "refused" : "no answer");
+    fflush(stdout);
+
+    printf("launch: T+10  restarting the planner\n"); fflush(stdout);
+    k->vision = start("./vision", (char *const[]){ "vision", "--sweep", "1.9", "9", NULL }, adaptive_env);
+    sleep(2);
+
+    allowed_before = tel ? tel->allowed : 0;
+    printf("launch: T+12  asking again, with a planner that is answering\n"); fflush(stdout);
+    rc = run_ctl_arm("planner restarted and heartbeating");
+    rec_armed = (rc == 0);
+    printf("launch: T+12  vigilctl arm -> %s\n",
+           rc == 0 ? "accepted" : rc == 2 ? "REFUSED (wrong)" : "no answer");
+    fflush(stdout);
+
+    sleep(2);
+    rec_allowed_after = (tel ? tel->allowed : 0) - allowed_before;
+    printf("launch: T+14  proposals allowed since the re-arm: %u\n", rec_allowed_after);
+    fflush(stdout);
+
+    printf("launch: T+15  FAULT 2: killing the planner again, now that it is under command\n");
+    fflush(stdout);
+    stop(k->vision, "vision");
+    k->vision = -1;
+    sleep(3);
 }
 
 /* ---- the load that never yields -------------------------------------
@@ -317,6 +398,7 @@ int main(int argc, char **argv)
             else if (!strcmp(f, "supervisor")) mode = MODE_SUPERVISOR;
             else if (!strcmp(f, "rogue"))      mode = MODE_ROGUE;
             else if (!strcmp(f, "harsh"))      mode = MODE_HARSH;
+            else if (!strcmp(f, "recover"))    mode = MODE_RECOVER;
             else                                mode = MODE_KILL;
         }
     }
@@ -404,6 +486,11 @@ int main(int argc, char **argv)
     k.vision = start("./vision",
                      mode == MODE_STALL ? stall_argv :
                      mode == MODE_ROGUE ? rogue_argv : vision_argv, adaptive_env);
+
+    if (auto_run && mode == MODE_RECOVER) {
+        run_recover(tel, &k, adaptive_env);
+        goto verdict;
+    }
 
     if (auto_run && mode == MODE_HARSH) {
         run_harsh(tel, &k, threads, hog_env, harsh_argv);
@@ -532,6 +619,7 @@ verdict:
            mode == MODE_STALL ? "the planner goes quiet and stays alive" :
            mode == MODE_SUPERVISOR ? "the safety loop itself is killed under load" :
            mode == MODE_ROGUE ? "the planner asks for a velocity outside the envelope" :
+           mode == MODE_RECOVER ? "the planner is killed, then brought back through vigilctl" :
            mode == MODE_HARSH ? "the planner is killed under a load that never yields" :
            "the planner is killed");
     printf("isolation             %s\n", isolation ? "ON (safety at 60, hog at 55)"
@@ -553,6 +641,11 @@ verdict:
     if (mode == MODE_SUPERVISOR)
         printf("kill to zero          %.2f ms (the watchdog's own window is %d ms)\n",
                kill_to_zero_ms, VG_WATCHDOG_MS);
+    if (mode == MODE_RECOVER) {
+        printf("arm, fault present    %s\n", rec_refused ? "refused (correct)" : "NOT refused");
+        printf("arm, fault cleared    %s\n", rec_armed ? "accepted" : "NOT accepted");
+        printf("allowed after re-arm  %u proposals\n", rec_allowed_after);
+    }
     if (mode == MODE_HARSH) {
         printf("starvation window     %u ms, %d threads at 55, no yields\n",
                harsh_window_ms, threads);
@@ -586,6 +679,12 @@ verdict:
      * them is a miss, whichever of the guards happened to save it. */
     if (mode == MODE_HARSH)
         pass = pass && harsh_ok;
+    /* The recovery run is judged on the pair, not on the re-arm alone: a
+     * loop that refuses everything is as useless as one that accepts
+     * everything, and the machine has to be under command afterwards. */
+    if (mode == MODE_RECOVER)
+        pass = pass && rec_refused && rec_armed && rec_allowed_after > 0
+                    && pst.stops >= 2;
     printf("RESULT: %s\n", pass ? "HELD - the actuator was at zero inside the deadline and stayed there"
                                 : "MISSED - a stop landed outside the deadline, or the machine was taken back");
     fflush(stdout);

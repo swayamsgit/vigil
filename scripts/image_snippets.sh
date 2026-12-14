@@ -55,6 +55,7 @@ while [ "$r" -le "$REPS" ]; do
     run watchdog       "$r" --fault supervisor
     run rogue-iso      "$r" --fault rogue
     run rogue-control  "$r" --no-isolation --fault rogue
+    run recover        "$r" --fault recover
     r=$((r + 1))
 done
 
