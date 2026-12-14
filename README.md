@@ -163,6 +163,8 @@ cd /vigil
 ./launch --auto --no-isolation      # the control run: same faults, no priority gap
 ./launch --auto --fault stall       # the planner stays alive and stops answering
 ./launch --auto --fault supervisor  # kill the safety loop; only the watchdog is left
+./launch --auto --fault harsh       # killed while four threads hold the CPU, no yields
+./launch --auto --fault recover     # stopped, refused, re-armed, then stopped again
 ./launch                            # interactive: kill things yourself
 ```
 
@@ -174,6 +176,35 @@ scripts/fault_inject.sh stall     # a planner that is alive but stuck
 scripts/fault_inject.sh starve 4  # four spinning threads above the safety loop
 scripts/fault_inject.sh status    # what the loop thinks right now
 ```
+
+## The way back: the operator
+
+A loop that latches forever is safe and useless. The only way back would be a
+restart, and nobody restarts a machine mid-job. A loop that clears its latch
+because someone asked is worse, because the machine resumes with the fault
+still there.
+
+So the latch is cleared by an operator and checked by the loop. `vigilctl`
+talks to the supervisor over the same message passing everything else uses:
+
+```sh
+vigilctl status            # what the loop knows, right now
+vigilctl stop              # stop the machine
+vigilctl arm "why"         # clear the latch, if the fault is gone
+```
+
+An arm is accepted only from the connection that registered as the operator,
+only while the machine is stopped, and only when the loop can see a connected
+planner that is heartbeating. The caller's reason is recorded; the caller's
+word is not evidence. A re-arm puts the machine back under command at zero, not
+back to the speed it was doing when it stopped.
+
+The `recover` run in the matrix exercises the whole path and is judged on the
+pair, not on the re-arm alone: the arm must be refused while the planner is
+gone, accepted once it is back, proposals must be allowed again afterwards, and
+the machine must still stop when the planner is killed a second time. A loop
+that refuses everything fails that the same way a loop that accepts everything
+would.
 
 The interface is live at `http://<guest>:8080/`. It reads the safety loop's own
 shared memory; there is no mock data in it.
@@ -194,10 +225,16 @@ RESULT: HELD - every stop landed inside the deadline
 ```
 
 The pipeline in `.github/workflows/qnx.yml` boots one guest and runs the whole
-matrix inside it: the planner killed and the planner stalled, each with the
-priority gap and without it, plus one run where the safety loop itself is
-killed so that only the watchdog is left. Fifteen runs, about six minutes of
-guest time. Every one of them must hold its deadline for the build to pass.
+matrix inside it, three times each: the planner killed, the planner stalled, a
+rogue velocity and the starvation load, every one of them with the priority gap
+and without it; the safety loop itself killed so that only the watchdog is
+left; and the recovery path, stopped and re-armed and stopped again.
+
+The gate is the ledger, not an average. Every isolated run must hold its
+deadline and must have produced a stop, and the starvation run's control must
+miss: if the priority gap ever stops being what meets the deadline, the build
+fails. A compile error and every failing gate line are emitted as annotations
+on the run page, so a red build explains itself without anyone signing in.
 
 ## Layout
 
@@ -209,6 +246,7 @@ src/watchdog.c         independent stop authority
 src/vision.c           adaptive workload and fault modes
 src/loadgen.c          CPU starvation
 src/launch.c           partitions, timeline, verdict
+src/vigilctl.c         the operator's interface: status, stop, arm
 src/telemetry.c        live counters
 src/uiserver.c         HTTP, JSON, the interface
 ui/index.html          the interface
