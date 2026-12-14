@@ -146,6 +146,7 @@ static uint32_t harsh_ticks, harsh_expected, harsh_stops_in_window;
 static uint32_t harsh_window_ms;
 static double   harsh_fault_to_zero = -1.0, harsh_first_latency = -1.0;
 static int      harsh_first_reason = VG_STOP_NONE;
+static double   harsh_end_velocity = -1.0;
 static int      harsh_ok;
 
 static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
@@ -184,13 +185,24 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
      * would be reported as "the planner went quiet" rather than "the
      * planner was killed" - both true, but only one of them is the fault
      * this run is for. */
+    /* One thread is enough to know the load exists. Waiting for all of them
+     * is waiting for something that cannot happen: the guest has one vCPU,
+     * the threads are SCHED_FIFO at 55 and never yield, so the first one to
+     * run keeps the CPU and the others never report at all. The first
+     * version of this waited for the full count, sat here for two seconds
+     * with the planner already starving, and injected the fault after the
+     * heartbeat had stopped the machine - which is why the stop was
+     * recorded as "heartbeat lost" and attributed to the wrong fault. */
     {
         int waited = 0;
-        while (tel && tel->hog_running < (uint32_t)threads && waited < 2000) {
+        while (tel && tel->hog_running < 1u && waited < 1000) {
             struct timespec ts = { 0, 2000000 };
             nanosleep(&ts, NULL);
             waited += 2;
         }
+        /* and a moment for the hog to actually be holding the CPU */
+        struct timespec settle = { 0, 20000000 };
+        nanosleep(&settle, NULL);
     }
 
     /* The fault lands inside the window, so what is measured is the loop's
@@ -228,19 +240,24 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
         tel->hog_end_ns = hog_end;
         harsh_ticks = tel->loop_ticks - ticks_before;
         tel->ticks_in_window = harsh_ticks;
+        /* The question in one number: what was the machine doing when the
+         * window closed? */
+        harsh_end_velocity = tel->applied_velocity;
+        tel->hog_end_velocity = harsh_end_velocity;
     }
     harsh_window_ms = (uint32_t)((hog_end - hog_start) / 1000000ull);
     harsh_expected  = harsh_window_ms / VG_LOOP_PERIOD_MS;
 
-    /* The first stop the actuator made after the kill is the answer. Its
-     * stamp was taken inside the window; only the reading of it happened
-     * afterwards. */
+    /* Every stop the actuator made while the CPU was gone. Measured from
+     * the moment the load started rather than from the kill: the planner
+     * dies of starvation a hundred milliseconds before anyone kills it, and
+     * which of the two notices first is not the question this run asks. */
     harsh_stops_in_window = 0;
     for (int i = 0; i < stop_n; i++) {
-        if (stop_log[i].zero_ns >= kill_ns && stop_log[i].zero_ns <= hog_end) {
+        if (stop_log[i].zero_ns >= hog_start && stop_log[i].zero_ns <= hog_end) {
             harsh_stops_in_window++;
             if (harsh_fault_to_zero < 0.0) {
-                harsh_fault_to_zero = (double)(stop_log[i].zero_ns - kill_ns) / 1e6;
+                harsh_fault_to_zero = (double)(stop_log[i].zero_ns - hog_start) / 1e6;
                 harsh_first_latency = stop_log[i].latency_ms;
                 harsh_first_reason  = stop_log[i].reason;
             }
@@ -259,10 +276,11 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
            100.0 * (double)harsh_ticks / (double)(harsh_expected ? harsh_expected : 1));
     printf("launch:   stops at the actuator inside the window: %u\n", harsh_stops_in_window);
     if (harsh_fault_to_zero >= 0.0)
-        printf("launch:   kill to actuator zero: %.2f ms (stop reason %s)\n",
+        printf("launch:   load start to actuator zero: %.2f ms (stop reason %s)\n",
                harsh_fault_to_zero, vg_stop_reason_name(harsh_first_reason));
     else
-        printf("launch:   kill to actuator zero: no stop inside the window\n");
+        printf("launch:   no stop at the actuator inside the window\n");
+    printf("launch:   the actuator at the end of the window: %.2f m/s\n", harsh_end_velocity);
     fflush(stdout);
 
     if (k->loadgen > 0) {
@@ -272,7 +290,8 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
 
     harsh_ok = (harsh_stops_in_window >= 1)
             && (harsh_first_latency >= 0.0 && harsh_first_latency <= (double)VG_STOP_DEADLINE_MS)
-            && (harsh_ticks >= harsh_expected * 9u / 10u);
+            && (harsh_ticks >= harsh_expected * 9u / 10u)
+            && (harsh_end_velocity == 0.0);
 }
 
 int main(int argc, char **argv)
@@ -558,7 +577,8 @@ verdict:
                harsh_window_ms, threads);
         printf("loop ticks in window  %u of %u expected\n", harsh_ticks, harsh_expected);
         printf("stops in window       %u\n", harsh_stops_in_window);
-        printf("kill to zero          %.2f ms (stamped inside the window)\n", harsh_fault_to_zero);
+        printf("load to zero          %.2f ms (stamped inside the window)\n", harsh_fault_to_zero);
+        printf("actuator at close     %.2f m/s\n", harsh_end_velocity);
         printf("stop reason           %s\n", vg_stop_reason_name(harsh_first_reason));
         printf("decision to zero      %.2f ms\n", harsh_first_latency);
     }

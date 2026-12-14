@@ -140,8 +140,14 @@ jobs:
       - name: Build Vigil with qcc
         run: |
           . "$HOME/qnx800/qnxsdp-env.sh"
-          make
-          file plant supervisor
+          # A compile error has to be readable from the run page, not only
+          # from a log a person has to be signed in to open.
+          if ! make 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+            grep -E 'error:|Error [0-9]' "$RUNNER_TEMP/build.log" | head -20 | \
+              while IFS= read -r l; do echo "::error title=build::$l"; done
+            exit 1
+          fi
+          file plant supervisor vigilctl
 
       - name: Prepare an ssh identity for the guest
         run: |
@@ -286,7 +292,15 @@ jobs:
           echo "---- every run, every stop ----"
           # The gate is the ledger itself: every run must have held, and every
           # run must have produced a stop. A good average cannot hide a miss.
-          python3 scripts/runs.py "$LOG" "$RUNNER_TEMP/runs-gate.json" --expect 27
+          set +e
+          python3 scripts/runs.py "$LOG" "$RUNNER_TEMP/runs-gate.json" --expect 27 2>&1 | tee "$RUNNER_TEMP/gate.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          # Every failing line becomes an annotation, so the reason is on the
+          # run page instead of behind a sign-in.
+          grep -E '^gate:' "$RUNNER_TEMP/gate.log" | grep -v 'gate: every' | head -20 | \
+            while IFS= read -r l; do echo "::error title=gate::$l"; done
+          exit $rc
 
       - name: Put the guest console in the run summary
         if: always()

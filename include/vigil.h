@@ -309,6 +309,7 @@ typedef struct {
     uint32_t ticks_in_window;
     uint32_t ticks_expected;
     uint32_t stops_in_window;
+    double   hog_end_velocity;  /* what the actuator was doing when it closed */
 
     /* priority isolation, as the launcher set it up */
     int32_t  iso_active;
