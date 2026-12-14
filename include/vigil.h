@@ -19,6 +19,8 @@
 #define VG_CMD_MAX_AGE_MS    100  /* a proposal older than this is stale   */
 #define VG_PLANT_DEADMAN_MS  60   /* driver-side deadman, independent      */
 #define VG_WATCHDOG_MS       40   /* supervisor silence before it acts     */
+#define VG_HARSH_WINDOW_MS   6000 /* the load that never yields, bounded   */
+#define VG_HARSH_THREADS     4    /* spinning threads above the loop       */
 
 /* ---- safety envelope ---------------------------------------------- */
 #define VG_MAX_VELOCITY      1.0  /* m/s, hard envelope on any command     */
@@ -252,6 +254,16 @@ typedef struct {
     double   plant_last_stop_ms;
     double   plant_worst_stop_ms;
     int32_t  plant_reason;
+    uint64_t plant_last_stop_ns;   /* when the actuator actually reached zero */
+
+    /* the starvation window: a load that never yields, bounded in time so
+     * the machine can still report what happened while it was closed */
+    uint32_t hog_threads;
+    uint64_t hog_start_ns;
+    uint64_t hog_end_ns;
+    uint32_t ticks_in_window;
+    uint32_t ticks_expected;
+    uint32_t stops_in_window;
 
     /* priority isolation, as the launcher set it up */
     int32_t  iso_active;

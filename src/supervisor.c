@@ -3,8 +3,11 @@
  *
  * One thread, SCHED_FIFO, 100 Hz, deadline driven. Everything that wants to
  * move the machine has to come through here and be judged against the
- * envelope. The loop runs in its own adaptive partition so that a starved
- * CPU elsewhere cannot take the budget it was promised.
+ * envelope. It runs at a fixed priority above every process that is allowed
+ * to fail, which on QNX 8.0 is the whole promise: no thread below it can
+ * take the CPU away while it is ready to run. QNX 8.0 has no adaptive
+ * partitioning scheduler, so this is not a partition budget; it is the
+ * scheduler's own fixed-priority rule, and the starvation run measures it.
  *
  * Two independent ways of noticing that the adaptive side has gone:
  *   - the kernel tells us when the vision connection dies (disconnect pulse)
@@ -42,6 +45,12 @@ static uint32_t hb_count;
 static uint64_t hb_window_ns;
 static int      stopped_for = VG_STOP_NONE;
 static uint32_t generation;
+
+/* Set by the launcher for the starvation run. A write to the console while
+ * the serial driver is below the CPU hog parks this thread until the window
+ * closes, and a safety loop that parks on a console is a safety loop that
+ * stopped. The ledger comes from the actuator instead. */
+static int no_console;
 
 static uint32_t proposals, allowed, denied;
 static uint32_t loop_ticks, loop_overruns, deadline_misses, stops;
@@ -164,11 +173,14 @@ static void latch_stop(int reason, const char *text, uint64_t trigger_ns)
     stop_last_ms = tel ? tel->plant_last_stop_ms : 0.0;
     if (stop_last_ms > stop_worst_ms)
         stop_worst_ms = stop_last_ms;
-    /* The actuator is already at zero, so this line cannot delay the stop:
-     * it is the one piece of console output a safety event is worth. */
-    printf("STOP  reason=%s detected after %.1f ms, actuator zero %.2f ms after the decision\n",
-           vg_stop_reason_name(reason), stop_detect_ms, stop_last_ms);
-    fflush(stdout);
+    /* The actuator is already at zero, so this line cannot delay the stop.
+     * It can still block on a console the CPU hog has taken away, which is
+     * why the starvation run turns it off. */
+    if (!no_console) {
+        printf("STOP  reason=%s detected after %.1f ms, actuator zero %.2f ms after the decision\n",
+               vg_stop_reason_name(reason), stop_detect_ms, stop_last_ms);
+        fflush(stdout);
+    }
 
     stops++;
     stopped_for = reason;
@@ -256,8 +268,9 @@ int main(int argc, char **argv)
     (void)argc; (void)argv;
 
     started_ns = vg_now_ns();
+    no_console = getenv("VG_NOCONSOLE") != NULL;
 
-    /* The partition this loop is promised. */
+    /* The priority this loop is promised. */
     iso = vg_apply_priority_env("VG_PRIORITY");
 
     if (iso <= 0) {
@@ -321,7 +334,7 @@ int main(int argc, char **argv)
     }
 
     printf("supervisor: built %s %s\n", __DATE__, __TIME__);
-    printf("supervisor: safety loop up, %d ms period, stop deadline %d ms, heartbeat %d ms x %d, partitions %s\n",
+    printf("supervisor: safety loop up, %d ms period, stop deadline %d ms, heartbeat %d ms x %d, priority gap %s\n",
            VG_LOOP_PERIOD_MS, VG_STOP_DEADLINE_MS, VG_HEARTBEAT_MS, VG_HEARTBEAT_MISS,
            iso > 0 ? "ON" : "OFF");
     fflush(stdout);

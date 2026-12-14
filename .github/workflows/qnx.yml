@@ -286,7 +286,7 @@ jobs:
           echo "---- every run, every stop ----"
           # The gate is the ledger itself: every run must have held, and every
           # run must have produced a stop. A good average cannot hide a miss.
-          python3 scripts/runs.py "$LOG" "$RUNNER_TEMP/runs-gate.json" --expect 21
+          python3 scripts/runs.py "$LOG" "$RUNNER_TEMP/runs-gate.json" --expect 27
 
       - name: Put the guest console in the run summary
         if: always()
@@ -304,7 +304,10 @@ jobs:
       # the gate on the deadline is the thing this workflow is for, and a
       # site that will not publish must not disguise a stop that did not land.
       - name: Assemble the replay site
-        if: always()
+        # Only a run that passed its own gate may replace the live page. A
+        # red build still uploads its evidence above, but the site a judge
+        # opens keeps the last build that actually held its deadline.
+        if: success() && github.ref == 'refs/heads/main'
         run: |
           mkdir -p site
           cp ui/index.html site/index.html
@@ -330,13 +333,13 @@ jobs:
           fi
 
       - name: Upload the replay site
-        if: always()
+        if: success() && github.ref == 'refs/heads/main'
         continue-on-error: true
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
       - name: Publish the replay site
-        if: always()
+        if: success() && github.ref == 'refs/heads/main'
         continue-on-error: true
         uses: actions/deploy-pages@v4

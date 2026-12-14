@@ -48,6 +48,7 @@ static struct {
     uint64_t last_cmd_ns;
     double   last_stop_latency_ms;
     double   worst_stop_latency_ms;
+    uint64_t last_stop_ns;      /* absolute: when the actuator reached zero */
     uint64_t started_ns;
     client_t clients[MAX_CLIENTS];
     int      nclients;
@@ -75,6 +76,10 @@ static void plant_stop_locked(int32_t reason, uint64_t trigger_ns)
     g.velocity = 0.0;
     g.command = 0.0;
     g.stops++;
+    /* The wall clock at the moment of the stop, not a counter someone has
+     * to poll: a load that starves the console also starves whoever would
+     * have read a counter, and this stamp survives both. */
+    g.last_stop_ns = now;
     g.stop_reason = reason;
     g.last_stop_latency_ms = latency;
     if (latency > g.worst_stop_latency_ms)
@@ -291,6 +296,7 @@ static void *plant_thread(void *arg)
             tel->plant_refused     = g.refused;
             tel->plant_last_stop_ms  = g.last_stop_latency_ms;
             tel->plant_worst_stop_ms = g.worst_stop_latency_ms;
+            tel->plant_last_stop_ns  = g.last_stop_ns;
             tel->plant_reason      = g.stop_reason;
             vg_tel_end(tel);
         }

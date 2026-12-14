@@ -56,11 +56,19 @@ while [ "$r" -le "$REPS" ]; do
     r=$((r + 1))
 done
 
-# --fault harsh (a hog that never yields) is deliberately not in this matrix.
-# It was tried here: the guest printed the line that opens the run and then
-# nothing, because the serial console sits below the hog and did not survive
-# to report what the safety loop did. The mode stays in the launcher for
-# anyone who wants to watch that happen; it cannot produce evidence.
+# The load that never yields, last, because it is the one that can leave the
+# machine in a strange place. Six seconds of four threads at 55 holding the
+# CPU with no yields, the planner killed 200 ms into it. With the priority
+# gap the loop stops the machine inside its deadline; without it nothing
+# runs at all until the window closes, and the actuator is still moving six
+# seconds after the fault. The launcher prints both from stamps taken inside
+# the window, because the console is dark for the whole of it.
+r=1
+while [ "$r" -le "$REPS" ]; do
+    run harsh-iso      "$r" --fault harsh
+    run harsh-control  "$r" --no-isolation --fault harsh
+    r=$((r + 1))
+done
 
 echo "=== VIGIL: done ==="
 EOS

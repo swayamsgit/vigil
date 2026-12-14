@@ -1,10 +1,23 @@
 /*
  * loadgen.c - the CPU starvation test.
  *
- * These threads run above every safety thread and simply compute. On a
- * system that schedules on priority alone they take the machine. On a system
- * with adaptive partitioning the safety partition still gets the budget it
- * was promised, and the deadline still holds. That difference is the demo.
+ * These threads run above the safety loop and simply compute. They are the
+ * load a fixed-priority scheduler is supposed to survive: at priority 55
+ * they are ready to run at every instant, and a thread at 60 that becomes
+ * ready takes the CPU from them anyway. That is the whole claim, and this is
+ * the load it is claimed against.
+ *
+ * Two flavours, and the difference between them is the experiment:
+ *
+ *   --yield-us 100   the polite hog. It sleeps 100 us in every millisecond,
+ *                    which leaves windows a lower-priority loop can use.
+ *                    This is what the recorded matrix mostly runs.
+ *   --yield-us 0     the hog that never yields. Nothing below it runs at
+ *                    all until it stops, including the serial driver, so it
+ *                    has to be bounded in time (--run-ms) for anything to
+ *                    be read afterwards. Each thread watches its own clock
+ *                    and exits by itself: a thread waiting on a flag cannot
+ *                    run to clear it while the hogs hold the CPU.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +42,7 @@ static double sink;
 
 static int iso_level;
 static long yield_ns = 100000;   /* 100 us, the polite load */
+static uint64_t run_ns;          /* 0 = until killed, else the window    */
 
 static void *hog(void *arg)
 {
@@ -39,10 +53,17 @@ static void *hog(void *arg)
     sp.sched_priority = (iso_level > 0) ? iso_level : HOG_PRIORITY;
     pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
 
+    uint64_t t_end = run_ns ? vg_now_ns() + run_ns : 0;
+
     while (running) {
-        for (int k = 0; k < 200000; k++)
+        for (int k = 0; k < 20000; k++)
             x = x * 1.0000001 + 0.0000001;
         if (x > 1e9) x = 1.0;
+        /* Bounded in time, on this thread's own clock. Nothing else can
+         * release it: with no yields and no priority above it, there is no
+         * thread left that would get to set a flag. */
+        if (t_end && vg_now_ns() >= t_end)
+            break;
         /* Yield for a moment every burst. A hog that never yields also
          * starves the serial driver, and then there is no console left to
          * read the result from. This still keeps the CPU busy and still
@@ -70,6 +91,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--threads") && i + 1 < argc) threads = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--yield-us") && i + 1 < argc) yield_ns = atol(argv[++i]) * 1000L;
+        else if (!strcmp(argv[i], "--run-ms") && i + 1 < argc) run_ns = (uint64_t)atoll(argv[++i]) * 1000000ull;
     }
     if (threads <= 0) {
         long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
@@ -79,10 +101,15 @@ int main(int argc, char **argv)
     iso = vg_apply_priority_env("VG_PRIORITY");
     iso_level = (iso > 0) ? vg_priority_env("VG_PRIORITY") : -1;
     tel = vg_telemetry_open(0, 50);
+    /* Say the hog is up before the threads that will take the CPU exist.
+     * Once they are spinning at 55 with no yields, nothing below them runs,
+     * and that includes this thread's own next line. */
+    if (tel)
+        tel->hog_threads = (uint32_t)threads;
 
-    printf("loadgen: %d spinning threads at priority %d, partitions %s, yielding %ld us%s\n",
+    printf("loadgen: %d spinning threads at priority %d, priority gap %s, yielding %ld us, %s\n",
            threads, HOG_PRIORITY, iso > 0 ? "ON" : "OFF", yield_ns / 1000L,
-           seconds > 0 ? "" : " (until killed)");
+           run_ns ? "bounded window" : (seconds > 0 ? "until the timer runs out" : "until killed"));
     fflush(stdout);
 
     for (int i = 0; i < threads; i++) {
@@ -96,6 +123,18 @@ int main(int argc, char **argv)
 
     cpu_last  = times(&tms);
     wall_last = vg_now_ns();
+
+    if (run_ns) {
+        /* The threads release themselves; this one only has to outlive the
+         * window and leave a line behind that says so. */
+        struct timespec w = { (time_t)(run_ns / 1000000000ull),
+                              (long)(run_ns % 1000000000ull) };
+        nanosleep(&w, NULL);
+        usleep(200000);
+        printf("loadgen: window closed, every thread released the CPU\n");
+        fflush(stdout);
+        return 0;
+    }
 
     for (;;) {
         uint64_t now;

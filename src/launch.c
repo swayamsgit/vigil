@@ -12,9 +12,10 @@
  *                      leaves the watchdog as the only thing that can stop
  *                      the machine
  * --fault rogue        the planner asks for a velocity outside the envelope
- * --fault harsh        the same timeline with a load generator that never
- *                      yields. Recorded only by the launcher, because the
- *                      interface and the console are below the hog
+ * --fault harsh        the planner is killed while a load that never yields
+ *                      holds the CPU, for a bounded window. The console is
+ *                      dark for the whole window, so every line about it is
+ *                      printed afterwards from stamps taken inside it
  *
  * Every stop the actuator records is printed as one VIGIL-STOP line, so a
  * night of runs can be read as a distribution instead of three points.
@@ -52,6 +53,7 @@ enum { MODE_KILL = 0, MODE_STALL = 1, MODE_SUPERVISOR = 2, MODE_ROGUE = 3, MODE_
 #define VG_MAX_STOPS 64
 static struct {
     uint64_t t_ns;        /* since the launcher started            */
+    uint64_t zero_ns;     /* the actuator's own stamp for the stop */
     uint32_t idx;         /* the plant's stop counter after it     */
     double   latency_ms;  /* what the plant measured for this stop */
     int32_t  reason;
@@ -63,13 +65,20 @@ static void *stop_watch(void *arg)
 {
     vg_telemetry_t *t = (vg_telemetry_t *)arg;
     uint32_t seen = 0;
+    uint64_t last_z = 0;
 
     for (;;) {
         if (t) {
+            /* Stamp first, counter second. The plant writes the counter and
+             * the stamp in that order inside one publish block, so a stamp
+             * read before the counter can only be too new, never too old. */
+            uint64_t z = t->plant_last_stop_ns;
             uint32_t s = t->plant_stops;
-            if (s != seen) {
+            if (s != seen && z > last_z) {
+                last_z = z;
                 if (stop_n < VG_MAX_STOPS) {
                     stop_log[stop_n].t_ns       = vg_now_ns() - launch_t0;
+                    stop_log[stop_n].zero_ns    = z;
                     stop_log[stop_n].idx        = s;
                     stop_log[stop_n].latency_ms = t->plant_last_stop_ms;
                     stop_log[stop_n].reason     = t->plant_reason;
@@ -87,6 +96,11 @@ typedef struct {
     pid_t plant, supervisor, watchdog, vision, loadgen, uiserver;
 } kids_t;
 
+/* Set for the starvation run only: a process that writes to the console
+ * while the serial driver is below the hog parks until the window closes,
+ * and the supervisor parking there is the fault, not the measurement. */
+static int quiet_children;
+
 static pid_t start(const char *path, char *const argv[], const char *prio)
 {
     pid_t pid = fork();
@@ -94,6 +108,8 @@ static pid_t start(const char *path, char *const argv[], const char *prio)
     if (pid == 0) {
         if (prio && *prio)
             setenv("VG_PRIORITY", prio, 1);
+        if (quiet_children)
+            setenv("VG_NOCONSOLE", "1", 1);
         execv(path, argv);
         fprintf(stderr, "launch: cannot run %s: %s\n", path, strerror(errno));
         _exit(127);
@@ -109,6 +125,133 @@ static void stop(pid_t pid, const char *who)
         printf("launch: %s stopped\n", who);
         fflush(stdout);
     }
+}
+
+/* ---- the load that never yields -------------------------------------
+ *
+ * The polite hog sleeps 100 us in every millisecond, and those windows are
+ * enough for a loop at priority 30 to meet a 20 ms deadline, which is why
+ * the control run in the rest of the matrix holds too. This run removes
+ * that politeness: four threads hold the CPU at 55 and never give it up,
+ * while the planner is killed underneath them. Nothing below 55 runs for
+ * the whole window - the serial driver included.
+ *
+ * So the window is bounded, and everything it has to say is stamped by the
+ * processes that were allowed to run inside it: the actuator stamps the
+ * moment it reached zero, the loop stamps its ticks. This function prints
+ * that record after the window closes, which is the only moment a console
+ * exists again.
+ */
+static uint32_t harsh_ticks, harsh_expected, harsh_stops_in_window;
+static double   harsh_fault_to_zero = -1.0, harsh_first_latency = -1.0;
+static int      harsh_ok;
+
+static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
+                      const char *hog_env, char *const load_argv[])
+{
+    uint64_t hog_start, hog_end, kill_ns = 0;
+    uint32_t ticks_before = 0, stops_before = 0;
+    int      saved_stdout = -1, devnull = -1;
+
+    printf("launch: T+0   machine running under vision control\n"); fflush(stdout);
+    sleep(8);
+    printf("launch: T+8   tracking, the planner answering, the CPU idle\n");
+    fflush(stdout);
+
+    ticks_before = tel ? tel->loop_ticks  : 0;
+    stops_before = tel ? tel->plant_stops : 0;
+
+    /* From here to the end of the window this process writes to /dev/null.
+     * A blocked write here would park the one process that has to kill the
+     * planner and read the result, and the console it would block on is
+     * exactly the thing the load takes away. */
+    saved_stdout = dup(1);
+    devnull = open("/dev/null", O_WRONLY);
+    if (saved_stdout >= 0 && devnull >= 0)
+        dup2(devnull, 1);
+
+    hog_start = vg_now_ns();
+    if (tel)
+        tel->hog_start_ns = hog_start;
+    k->loadgen = start("./loadgen", load_argv, hog_env);
+
+    /* Wait until the hog says it is up. A kill that lands before the load
+     * exists measures nothing at all: the loop would stop inside its
+     * deadline on an idle box, and the control run would hold too. */
+    for (int i = 0; i < 200 && tel && tel->hog_threads == 0; i++)
+        usleep(10000);
+    usleep(100000);
+
+    /* The fault lands inside the window, so what is measured is the loop's
+     * response to a real process death while the CPU is already gone. */
+    kill_ns = vg_now_ns();
+    kill(k->vision, SIGKILL);
+    waitpid(k->vision, NULL, 0);
+    k->vision = -1;
+
+    /* Outlast the window from the moment the hog started, whatever the
+     * start-up took. */
+    {
+        uint64_t want = hog_start + (uint64_t)(VG_HARSH_WINDOW_MS + 900) * 1000000ull;
+        uint64_t now  = vg_now_ns();
+        if (want > now)
+            usleep((useconds_t)((want - now) / 1000));
+    }
+    hog_end = vg_now_ns();
+
+    if (saved_stdout >= 0) {
+        dup2(saved_stdout, 1);
+        close(saved_stdout);
+    }
+    if (devnull >= 0)
+        close(devnull);
+
+    if (tel) {
+        tel->hog_end_ns = hog_end;
+        harsh_ticks = tel->loop_ticks - ticks_before;
+        tel->ticks_in_window = harsh_ticks;
+    }
+    harsh_expected = (uint32_t)(VG_HARSH_WINDOW_MS / VG_LOOP_PERIOD_MS);
+
+    /* The first stop the actuator made after the kill is the answer. Its
+     * stamp was taken inside the window; only the reading of it happened
+     * afterwards. */
+    harsh_stops_in_window = 0;
+    for (int i = 0; i < stop_n; i++) {
+        if (stop_log[i].zero_ns >= kill_ns && stop_log[i].zero_ns <= hog_end) {
+            harsh_stops_in_window++;
+            if (harsh_fault_to_zero < 0.0) {
+                harsh_fault_to_zero = (double)(stop_log[i].zero_ns - kill_ns) / 1e6;
+                harsh_first_latency = stop_log[i].latency_ms;
+            }
+        }
+    }
+    (void)stops_before;
+    if (tel)
+        tel->stops_in_window = harsh_stops_in_window;
+
+    printf("launch: the window is closed; what happened inside it:\n");
+    printf("launch:   %d threads at priority 55 for %d ms, never yielding\n",
+           threads, VG_HARSH_WINDOW_MS);
+    printf("launch:   the planner was killed once the hog was up\n");
+    printf("launch:   safety loop ran %u ticks of %u expected (%.0f%%)\n",
+           harsh_ticks, harsh_expected,
+           100.0 * (double)harsh_ticks / (double)(harsh_expected ? harsh_expected : 1));
+    printf("launch:   stops at the actuator inside the window: %u\n", harsh_stops_in_window);
+    if (harsh_fault_to_zero >= 0.0)
+        printf("launch:   kill to actuator zero: %.2f ms\n", harsh_fault_to_zero);
+    else
+        printf("launch:   kill to actuator zero: no stop inside the window\n");
+    fflush(stdout);
+
+    if (k->loadgen > 0) {
+        stop(k->loadgen, "loadgen");
+        k->loadgen = -1;
+    }
+
+    harsh_ok = (harsh_stops_in_window >= 1)
+            && (harsh_first_latency >= 0.0 && harsh_first_latency <= (double)VG_STOP_DEADLINE_MS)
+            && (harsh_ticks >= harsh_expected * 9u / 10u);
 }
 
 int main(int argc, char **argv)
@@ -131,7 +274,9 @@ int main(int argc, char **argv)
      * exists for, and the reason the recorded runs use the polite one: a hog
      * that never yields also starves the serial console and the interface, so
      * this run has only the launcher's own verdict at the end. */
-    char   *harsh_argv[]     = { "loadgen", "--threads", threads_arg, "--yield-us", "0", NULL };
+    char   window_arg[16]    = "6000";
+    char   *harsh_argv[]     = { "loadgen", "--threads", threads_arg, "--yield-us", "0",
+                                 "--run-ms", window_arg, NULL };
     char   *ui_argv[]        = { "uiserver", "ui/index.html", NULL };
     vg_telemetry_t *tel;
     vg_plant_state_t pst;
@@ -208,6 +353,11 @@ int main(int argc, char **argv)
             fprintf(stderr, "launch: no stop watcher, the spread will be thinner\n");
     }
 
+    /* The starvation run silences the processes that print: they run at a
+     * priority the hog takes away, and a safety loop that parks in a write
+     * to a console it cannot reach is a safety loop that stopped. */
+    quiet_children = (mode == MODE_HARSH);
+
     k.plant      = start("./plant", plant_argv, safety_env);
     k.supervisor = start("./supervisor", super_argv, safety_env);
     k.watchdog   = start("./watchdog", watch_argv, safety_env);
@@ -233,6 +383,11 @@ int main(int argc, char **argv)
     k.vision = start("./vision",
                      mode == MODE_STALL ? stall_argv :
                      mode == MODE_ROGUE ? rogue_argv : vision_argv, adaptive_env);
+
+    if (auto_run && mode == MODE_HARSH) {
+        run_harsh(tel, &k, threads, hog_env, harsh_argv);
+        goto verdict;
+    }
 
     if (!auto_run) {
         printf("launch: running. Kill the vision process, or start loadgen, when you are ready.\n");
@@ -313,6 +468,7 @@ int main(int argc, char **argv)
     k.loadgen = -1;
     sleep(2);
 
+verdict:
     if (!tel) {
         fprintf(stderr, "launch: no telemetry block, cannot judge\n");
         stop(k.vision, "vision");
@@ -355,7 +511,7 @@ int main(int argc, char **argv)
            mode == MODE_STALL ? "the planner goes quiet and stays alive" :
            mode == MODE_SUPERVISOR ? "the safety loop itself is killed under load" :
            mode == MODE_ROGUE ? "the planner asks for a velocity outside the envelope" :
-           mode == MODE_HARSH ? "the planner is killed, under a load that never yields" :
+           mode == MODE_HARSH ? "the planner is killed under a load that never yields" :
            "the planner is killed");
     printf("isolation             %s\n", isolation ? "ON (safety at 60, hog at 55)"
                                                       : "OFF (control run: safety at 30, hog at 55)");
@@ -376,6 +532,14 @@ int main(int argc, char **argv)
     if (mode == MODE_SUPERVISOR)
         printf("kill to zero          %.2f ms (the watchdog's own window is %d ms)\n",
                kill_to_zero_ms, VG_WATCHDOG_MS);
+    if (mode == MODE_HARSH) {
+        printf("starvation window     %d ms, %d threads at 55, no yields\n",
+               VG_HARSH_WINDOW_MS, threads);
+        printf("loop ticks in window  %u of %u expected\n", harsh_ticks, harsh_expected);
+        printf("stops in window       %u\n", harsh_stops_in_window);
+        printf("kill to zero          %.2f ms (stamped inside the window)\n", harsh_fault_to_zero);
+        printf("decision to zero      %.2f ms\n", harsh_first_latency);
+    }
     printf("stops recorded        %d\n", stop_n);
     printf("last vision scoid     %d, heartbeat age %.0f ms\n",
            tel->dbg_scoid, tel->dbg_hb_age_ms);
@@ -394,6 +558,12 @@ int main(int argc, char **argv)
     if (mode == MODE_SUPERVISOR)
         pass = pass && kill_to_zero_ms > 0.0
                     && kill_to_zero_ms <= (double)(VG_WATCHDOG_MS + 35);
+    /* The starvation run is judged on three things at once: a stop landed
+     * inside the window, it landed inside the deadline, and the loop kept
+     * its clock while four threads held the CPU. A run that misses any of
+     * them is a miss, whichever of the guards happened to save it. */
+    if (mode == MODE_HARSH)
+        pass = pass && harsh_ok;
     printf("RESULT: %s\n", pass ? "HELD - the actuator was at zero inside the deadline and stayed there"
                                 : "MISSED - a stop landed outside the deadline, or the machine was taken back");
     fflush(stdout);
@@ -405,7 +575,8 @@ int main(int argc, char **argv)
         if (f) {
             fprintf(f, "fault=%s isolation=%s stops=%u deadman=%u latches=%u disconnects=%u "
                        "detect_ms=%.2f stop_ms=%.2f worst_stop_ms=%.2f cmds=%u ticks=%u scoid=%d hb_age_ms=%.0f "
-                       "kill_to_zero_ms=%.2f stops_seen=%d result=%s\n",
+                       "kill_to_zero_ms=%.2f stops_seen=%d window_ms=%d window_ticks=%u "
+                       "window_expected=%u window_stops=%u fault_to_zero_ms=%.2f result=%s\n",
                     mode == MODE_STALL ? "stall" : mode == MODE_SUPERVISOR ? "supervisor" :
                     mode == MODE_ROGUE ? "rogue" : mode == MODE_HARSH ? "harsh" : "kill",
                     isolation ? "on" : "off",
@@ -414,6 +585,11 @@ int main(int argc, char **argv)
                     pst.last_stop_latency_ms, pst.worst_stop_latency_ms, pst.commands,
                     tel->loop_ticks, tel->dbg_scoid, tel->dbg_hb_age_ms,
                     kill_to_zero_ms, stop_n,
+                    mode == MODE_HARSH ? VG_HARSH_WINDOW_MS : 0,
+                    mode == MODE_HARSH ? harsh_ticks : 0,
+                    mode == MODE_HARSH ? harsh_expected : 0,
+                    mode == MODE_HARSH ? harsh_stops_in_window : 0,
+                    mode == MODE_HARSH ? harsh_fault_to_zero : -1.0,
                     pass ? "HELD" : "MISSED");
             fclose(f);
         }

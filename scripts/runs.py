@@ -18,9 +18,12 @@ import statistics
 import sys
 import datetime
 
-# Runs whose result is the point of the run either way: the harsh control is
-# the one expected to miss, so it is reported and not gated.
-INFORMATIONAL = ("harsh-control",)
+# The comparison is the experiment. The starvation run with the priority gap
+# has to hold its deadline, and the identical run without the gap has to miss
+# it. If either stops being true the build fails: that would mean the gap was
+# not what met the deadline, and the entry would have nothing to show.
+MUST_HOLD = ("harsh-iso",)
+MUST_MISS = ("harsh-control",)
 
 REASONS = {
     0: "none",
@@ -36,12 +39,19 @@ REASONS = {
 
 BEGIN = re.compile(r"VIGIL-RUN-BEGIN cfg=(\S+) rep=(\d+)")
 STOP = re.compile(r"VIGIL-STOP stop=(\d+) t_ms=(-?\d+) latency_ms=([0-9.]+) reason=(\d+)")
-VERDICT = re.compile(
-    r"^fault=(\S+) isolation=(\S+) stops=(\d+) deadman=(\d+) latches=(\d+) disconnects=(\d+) "
-    r"detect_ms=([0-9.]+) stop_ms=([0-9.]+) worst_stop_ms=([0-9.]+) cmds=(\d+) ticks=(\d+) "
-    r"scoid=(-?\d+) hb_age_ms=(-?[0-9.]+) kill_to_zero_ms=(-?[0-9.]+) stops_seen=(\d+) "
-    r"result=(HELD|MISSED)$"
-)
+# The verdict line is key=value throughout, so it is read as a dict rather
+# than by position: a field added to it must never silently shift the ones
+# that were already there.
+VERDICT = re.compile(r"^fault=\S+ .*\bresult=(?:HELD|MISSED)$")
+
+
+def verdict_fields(line):
+    out = {}
+    for tok in line.split():
+        if "=" in tok:
+            k, v = tok.split("=", 1)
+            out[k] = v
+    return out
 
 
 def parse(path):
@@ -80,11 +90,17 @@ def parse(path):
             continue
         m = VERDICT.match(line)
         if m:
-            cur["result"] = m.group(16)
-            cur["fault"] = m.group(1)
-            cur["isolation"] = m.group(2)
-            cur["detect_ms"] = float(m.group(7))
-            cur["kill_to_zero_ms"] = float(m.group(14))
+            f = verdict_fields(line)
+            cur["result"] = f.get("result")
+            cur["fault"] = f.get("fault")
+            cur["isolation"] = f.get("isolation")
+            cur["detect_ms"] = float(f.get("detect_ms", "0"))
+            cur["kill_to_zero_ms"] = float(f.get("kill_to_zero_ms", "-1"))
+            cur["window_ms"] = int(f.get("window_ms", "0"))
+            cur["window_ticks"] = int(f.get("window_ticks", "0"))
+            cur["window_expected"] = int(f.get("window_expected", "0"))
+            cur["window_stops"] = int(f.get("window_stops", "0"))
+            cur["fault_to_zero_ms"] = float(f.get("fault_to_zero_ms", "-1"))
             cur["verdict"] = line
     return runs
 
@@ -121,8 +137,11 @@ def main():
         for s in r["stops"]:
             by_reason.setdefault(s["reason_name"], []).append(s["latency_ms"])
 
-    bad = [r for r in runs if r["result"] != "HELD" and r["cfg"] not in INFORMATIONAL]
-    no_stop = [r for r in runs if not r["stops"] and r["cfg"] not in INFORMATIONAL]
+    held = [r for r in runs if r["cfg"] not in MUST_MISS]
+    bad = [r for r in held if r["result"] != "HELD"]
+    no_stop = [r for r in held if not r["stops"]]
+    wrong_way = [r for r in runs if r["cfg"] in MUST_MISS and r["result"] != "MISSED"]
+    missing = [c for c in MUST_HOLD + MUST_MISS if not any(r["cfg"] == c for r in runs)]
 
     doc = {
         "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -140,11 +159,15 @@ def main():
             "by_reason": {k: spread(v) for k, v in sorted(by_reason.items())},
             "result": "HELD" if runs and not bad and not no_stop else "MISSED",
         },
-        # what the load that never yields did, kept next to the runs that
-        # have to hold so the two can never be confused
-        "control": {r["cfg"]: {"result": r["result"],
-                               "worst_ms": round(max([s["latency_ms"] for s in r["stops"]] or [0]), 2)}
-                    for r in runs if r["cfg"] in INFORMATIONAL},
+        # the starvation pair: what the load that never yields did, kept next
+        # to the runs that have to hold so the two can never be confused
+        "starvation": {r["cfg"]: {"result": r["result"],
+                                  "window_ms": r.get("window_ms", 0),
+                                  "ticks": r.get("window_ticks", 0),
+                                  "ticks_expected": r.get("window_expected", 0),
+                                  "stops_in_window": r.get("window_stops", 0),
+                                  "fault_to_zero_ms": r.get("fault_to_zero_ms", -1)}
+                       for r in runs if r["cfg"] in MUST_HOLD + MUST_MISS},
     }
 
     with open(out, "w") as f:
@@ -165,13 +188,31 @@ def main():
     for r in no_stop:
         print("gate: %s rep %d recorded no stop" % (r["cfg"], r["rep"]))
         ok = False
+    for c in missing:
+        print("gate: no %s run in the console at all: the comparison is missing" % c)
+        ok = False
+    for r in wrong_way:
+        print("gate: %s rep %d ended %s; the control run has to miss, or the "
+              "priority gap is not what met the deadline" % (r["cfg"], r["rep"], r["result"]))
+        ok = False
 
     s = doc["summary"]
     print("runs=%d stops=%d worst=%.2f ms" % (s["runs"], s["stops"], s["worst_ms"] or -1))
     for k, v in s["by_cfg"].items():
         print("  %-14s n=%-3d min=%.2f median=%.2f p95=%.2f max=%.2f"
               % (k, v["n"], v["min_ms"], v["median_ms"], v["p95_ms"], v["max_ms"]))
-    print("gate: %s" % ("all runs held the deadline" if ok else "FAILED"))
+    for c in MUST_HOLD + MUST_MISS:
+        rows = [r for r in runs if r["cfg"] == c]
+        if not rows:
+            continue
+        ticks = [r.get("window_ticks", 0) for r in rows]
+        exp = max([r.get("window_expected", 0) for r in rows] or [0])
+        fz = [r.get("fault_to_zero_ms", -1) for r in rows]
+        print("  %-14s %s  loop ticks %s of %d  kill to zero %s ms"
+              % (c, rows[0]["result"], "/".join(str(t) for t in ticks), exp,
+                 "/".join("%.1f" % v for v in fz)))
+    print("gate: %s" % ("every isolated run held the deadline, and the control run missed it"
+                        if ok else "FAILED"))
     return 0 if ok else 1
 
 
