@@ -6,6 +6,9 @@ name: qnx
 
 on:
   push:
+    # main only: a branch is where work in progress lives, and a guest boot
+    # per branch push would burn a runner to prove nothing.
+    branches: [ main ]
     # A docs-only push should not boot a guest and republish the ledger with
     # new numbers: the README quotes the build it describes, and rebuilding
     # for a sentence would move those numbers out from under it.

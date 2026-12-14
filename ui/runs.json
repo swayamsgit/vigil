@@ -1,0 +1,510 @@
+{
+ "generated": "2026-12-13T23:02:44Z",
+ "sha": "adfeffe41f7abe38306fd4920497fdb1fcf8a1da",
+ "run_id": "49174961814",
+ "deadline_ms": 20,
+ "watchdog_ms": 40,
+ "runs": [
+  {
+   "cfg": "kill-iso",
+   "rep": 1,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 8030,
+     "latency_ms": 2.71,
+     "reason": 1,
+     "reason_name": "planner died"
+    }
+   ],
+   "result": "HELD",
+   "fault": "kill",
+   "isolation": "on",
+   "detect_ms": 0.07,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=kill isolation=on stops=1 deadman=0 latches=1 disconnects=2 detect_ms=0.07 stop_ms=2.71 worst_stop_ms=2.71 cmds=797 ticks=2373 scoid=-1 hb_age_ms=8030 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "kill-control",
+   "rep": 1,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 8037,
+     "latency_ms": 3.26,
+     "reason": 1,
+     "reason_name": "planner died"
+    }
+   ],
+   "result": "HELD",
+   "fault": "kill",
+   "isolation": "off",
+   "detect_ms": 0.1,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=kill isolation=off stops=1 deadman=0 latches=1 disconnects=2 detect_ms=0.10 stop_ms=3.26 worst_stop_ms=3.26 cmds=752 ticks=2377 scoid=-1 hb_age_ms=8033 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "stall-iso",
+   "rep": 1,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 15484,
+     "latency_ms": 10.92,
+     "reason": 2,
+     "reason_name": "heartbeat lost"
+    }
+   ],
+   "result": "HELD",
+   "fault": "stall",
+   "isolation": "on",
+   "detect_ms": 7.91,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=stall isolation=on stops=1 deadman=0 latches=1 disconnects=0 detect_ms=7.91 stop_ms=10.92 worst_stop_ms=10.92 cmds=1539 ticks=2304 scoid=65538 hb_age_ms=8007 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "stall-control",
+   "rep": 1,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 15482,
+     "latency_ms": 10.98,
+     "reason": 2,
+     "reason_name": "heartbeat lost"
+    }
+   ],
+   "result": "HELD",
+   "fault": "stall",
+   "isolation": "off",
+   "detect_ms": 8.02,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=stall isolation=off stops=1 deadman=0 latches=1 disconnects=0 detect_ms=8.02 stop_ms=10.98 worst_stop_ms=10.98 cmds=1604 ticks=2309 scoid=65538 hb_age_ms=8008 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "watchdog",
+   "rep": 1,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 14081,
+     "latency_ms": 3.0,
+     "reason": 7,
+     "reason_name": "watchdog"
+    }
+   ],
+   "result": "HELD",
+   "fault": "supervisor",
+   "isolation": "on",
+   "detect_ms": 0.0,
+   "kill_to_zero_ms": 52.2,
+   "verdict": "fault=supervisor isolation=on stops=1 deadman=0 latches=0 disconnects=0 detect_ms=0.00 stop_ms=3.00 worst_stop_ms=3.00 cmds=1299 ticks=1373 scoid=65538 hb_age_ms=34 kill_to_zero_ms=52.20 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "rogue-iso",
+   "rep": 1,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 15374,
+     "latency_ms": 3.87,
+     "reason": 3,
+     "reason_name": "envelope"
+    }
+   ],
+   "result": "HELD",
+   "fault": "rogue",
+   "isolation": "on",
+   "detect_ms": 3.37,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=rogue isolation=on stops=1 deadman=0 latches=1 disconnects=0 detect_ms=3.37 stop_ms=3.87 worst_stop_ms=3.87 cmds=1585 ticks=2176 scoid=65538 hb_age_ms=51 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "rogue-control",
+   "rep": 1,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 15375,
+     "latency_ms": 5.87,
+     "reason": 3,
+     "reason_name": "envelope"
+    }
+   ],
+   "result": "HELD",
+   "fault": "rogue",
+   "isolation": "off",
+   "detect_ms": 3.42,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=rogue isolation=off stops=1 deadman=0 latches=1 disconnects=0 detect_ms=3.42 stop_ms=5.87 worst_stop_ms=5.87 cmds=1621 ticks=2186 scoid=65538 hb_age_ms=4 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "kill-iso",
+   "rep": 2,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 8030,
+     "latency_ms": 2.78,
+     "reason": 1,
+     "reason_name": "planner died"
+    }
+   ],
+   "result": "HELD",
+   "fault": "kill",
+   "isolation": "on",
+   "detect_ms": 0.07,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=kill isolation=on stops=1 deadman=0 latches=1 disconnects=2 detect_ms=0.07 stop_ms=2.78 worst_stop_ms=2.78 cmds=805 ticks=2380 scoid=-1 hb_age_ms=8034 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "kill-control",
+   "rep": 2,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 8031,
+     "latency_ms": 2.86,
+     "reason": 1,
+     "reason_name": "planner died"
+    }
+   ],
+   "result": "HELD",
+   "fault": "kill",
+   "isolation": "off",
+   "detect_ms": 0.07,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=kill isolation=off stops=1 deadman=0 latches=1 disconnects=2 detect_ms=0.07 stop_ms=2.86 worst_stop_ms=2.86 cmds=781 ticks=2380 scoid=-1 hb_age_ms=8019 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "stall-iso",
+   "rep": 2,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 15477,
+     "latency_ms": 2.89,
+     "reason": 2,
+     "reason_name": "heartbeat lost"
+    }
+   ],
+   "result": "HELD",
+   "fault": "stall",
+   "isolation": "on",
+   "detect_ms": 1.15,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=stall isolation=on stops=1 deadman=0 latches=1 disconnects=0 detect_ms=1.15 stop_ms=2.89 worst_stop_ms=2.89 cmds=1590 ticks=2309 scoid=65538 hb_age_ms=8001 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "stall-control",
+   "rep": 2,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 15485,
+     "latency_ms": 10.73,
+     "reason": 2,
+     "reason_name": "heartbeat lost"
+    }
+   ],
+   "result": "HELD",
+   "fault": "stall",
+   "isolation": "off",
+   "detect_ms": 5.93,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=stall isolation=off stops=1 deadman=0 latches=1 disconnects=0 detect_ms=5.93 stop_ms=10.73 worst_stop_ms=10.73 cmds=1524 ticks=2310 scoid=65538 hb_age_ms=8006 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "watchdog",
+   "rep": 2,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 14079,
+     "latency_ms": 2.94,
+     "reason": 7,
+     "reason_name": "watchdog"
+    }
+   ],
+   "result": "HELD",
+   "fault": "supervisor",
+   "isolation": "on",
+   "detect_ms": 0.0,
+   "kill_to_zero_ms": 47.64,
+   "verdict": "fault=supervisor isolation=on stops=1 deadman=0 latches=0 disconnects=0 detect_ms=0.00 stop_ms=2.94 worst_stop_ms=2.94 cmds=1445 ticks=1381 scoid=65538 hb_age_ms=29 kill_to_zero_ms=47.64 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "rogue-iso",
+   "rep": 2,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 15414,
+     "latency_ms": 4.8,
+     "reason": 3,
+     "reason_name": "envelope"
+    }
+   ],
+   "result": "HELD",
+   "fault": "rogue",
+   "isolation": "on",
+   "detect_ms": 3.31,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=rogue isolation=on stops=1 deadman=0 latches=1 disconnects=0 detect_ms=3.31 stop_ms=4.80 worst_stop_ms=4.80 cmds=1546 ticks=2183 scoid=65538 hb_age_ms=15 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "rogue-control",
+   "rep": 2,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 15384,
+     "latency_ms": 5.93,
+     "reason": 3,
+     "reason_name": "envelope"
+    }
+   ],
+   "result": "HELD",
+   "fault": "rogue",
+   "isolation": "off",
+   "detect_ms": 3.55,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=rogue isolation=off stops=1 deadman=0 latches=1 disconnects=0 detect_ms=3.55 stop_ms=5.93 worst_stop_ms=5.93 cmds=1530 ticks=2181 scoid=65538 hb_age_ms=51 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "kill-iso",
+   "rep": 3,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 8032,
+     "latency_ms": 3.88,
+     "reason": 1,
+     "reason_name": "planner died"
+    },
+    {
+     "n": 2,
+     "t_ms": 12098,
+     "latency_ms": 4.9,
+     "reason": 7,
+     "reason_name": "watchdog"
+    }
+   ],
+   "result": "HELD",
+   "fault": "kill",
+   "isolation": "on",
+   "detect_ms": 0.07,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=kill isolation=on stops=2 deadman=0 latches=1 disconnects=2 detect_ms=0.07 stop_ms=4.90 worst_stop_ms=4.90 cmds=758 ticks=2379 scoid=-1 hb_age_ms=8008 kill_to_zero_ms=-1.00 stops_seen=2 result=HELD"
+  },
+  {
+   "cfg": "kill-control",
+   "rep": 3,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 8033,
+     "latency_ms": 3.65,
+     "reason": 1,
+     "reason_name": "planner died"
+    }
+   ],
+   "result": "HELD",
+   "fault": "kill",
+   "isolation": "off",
+   "detect_ms": 0.07,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=kill isolation=off stops=1 deadman=0 latches=1 disconnects=2 detect_ms=0.07 stop_ms=3.65 worst_stop_ms=3.65 cmds=780 ticks=2378 scoid=-1 hb_age_ms=8042 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "stall-iso",
+   "rep": 3,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 15487,
+     "latency_ms": 7.04,
+     "reason": 2,
+     "reason_name": "heartbeat lost"
+    }
+   ],
+   "result": "HELD",
+   "fault": "stall",
+   "isolation": "on",
+   "detect_ms": 3.99,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=stall isolation=on stops=1 deadman=0 latches=1 disconnects=0 detect_ms=3.99 stop_ms=7.04 worst_stop_ms=7.04 cmds=1596 ticks=2310 scoid=65538 hb_age_ms=8004 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "stall-control",
+   "rep": 3,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 15491,
+     "latency_ms": 8.86,
+     "reason": 2,
+     "reason_name": "heartbeat lost"
+    }
+   ],
+   "result": "HELD",
+   "fault": "stall",
+   "isolation": "off",
+   "detect_ms": 7.09,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=stall isolation=off stops=1 deadman=0 latches=1 disconnects=0 detect_ms=7.09 stop_ms=8.86 worst_stop_ms=8.86 cmds=1579 ticks=2310 scoid=65538 hb_age_ms=7997 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "watchdog",
+   "rep": 3,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 14110,
+     "latency_ms": 4.98,
+     "reason": 7,
+     "reason_name": "watchdog"
+    }
+   ],
+   "result": "HELD",
+   "fault": "supervisor",
+   "isolation": "on",
+   "detect_ms": 0.0,
+   "kill_to_zero_ms": 52.6,
+   "verdict": "fault=supervisor isolation=on stops=1 deadman=0 latches=0 disconnects=0 detect_ms=0.00 stop_ms=4.98 worst_stop_ms=4.98 cmds=1499 ticks=1380 scoid=65538 hb_age_ms=36 kill_to_zero_ms=52.60 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "rogue-iso",
+   "rep": 3,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 15391,
+     "latency_ms": 7.77,
+     "reason": 3,
+     "reason_name": "envelope"
+    }
+   ],
+   "result": "HELD",
+   "fault": "rogue",
+   "isolation": "on",
+   "detect_ms": 3.24,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=rogue isolation=on stops=1 deadman=0 latches=1 disconnects=0 detect_ms=3.24 stop_ms=7.77 worst_stop_ms=7.77 cmds=1590 ticks=2179 scoid=65538 hb_age_ms=5 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  },
+  {
+   "cfg": "rogue-control",
+   "rep": 3,
+   "stops": [
+    {
+     "n": 1,
+     "t_ms": 15389,
+     "latency_ms": 3.92,
+     "reason": 3,
+     "reason_name": "envelope"
+    }
+   ],
+   "result": "HELD",
+   "fault": "rogue",
+   "isolation": "off",
+   "detect_ms": 3.51,
+   "kill_to_zero_ms": -1.0,
+   "verdict": "fault=rogue isolation=off stops=1 deadman=0 latches=1 disconnects=0 detect_ms=3.51 stop_ms=3.92 worst_stop_ms=3.92 cmds=1541 ticks=2184 scoid=65538 hb_age_ms=46 kill_to_zero_ms=-1.00 stops_seen=1 result=HELD"
+  }
+ ],
+ "summary": {
+  "runs": 21,
+  "stops": 22,
+  "worst_ms": 10.98,
+  "all": {
+   "n": 22,
+   "min_ms": 2.71,
+   "median_ms": 4.36,
+   "p95_ms": 10.92,
+   "max_ms": 10.98
+  },
+  "by_cfg": {
+   "kill-control": {
+    "n": 3,
+    "min_ms": 2.86,
+    "median_ms": 3.26,
+    "p95_ms": 3.65,
+    "max_ms": 3.65
+   },
+   "kill-iso": {
+    "n": 4,
+    "min_ms": 2.71,
+    "median_ms": 3.33,
+    "p95_ms": 4.9,
+    "max_ms": 4.9
+   },
+   "rogue-control": {
+    "n": 3,
+    "min_ms": 3.92,
+    "median_ms": 5.87,
+    "p95_ms": 5.93,
+    "max_ms": 5.93
+   },
+   "rogue-iso": {
+    "n": 3,
+    "min_ms": 3.87,
+    "median_ms": 4.8,
+    "p95_ms": 7.77,
+    "max_ms": 7.77
+   },
+   "stall-control": {
+    "n": 3,
+    "min_ms": 8.86,
+    "median_ms": 10.73,
+    "p95_ms": 10.98,
+    "max_ms": 10.98
+   },
+   "stall-iso": {
+    "n": 3,
+    "min_ms": 2.89,
+    "median_ms": 7.04,
+    "p95_ms": 10.92,
+    "max_ms": 10.92
+   },
+   "watchdog": {
+    "n": 3,
+    "min_ms": 2.94,
+    "median_ms": 3.0,
+    "p95_ms": 4.98,
+    "max_ms": 4.98
+   }
+  },
+  "by_reason": {
+   "envelope": {
+    "n": 6,
+    "min_ms": 3.87,
+    "median_ms": 5.33,
+    "p95_ms": 7.77,
+    "max_ms": 7.77
+   },
+   "heartbeat lost": {
+    "n": 6,
+    "min_ms": 2.89,
+    "median_ms": 9.79,
+    "p95_ms": 10.98,
+    "max_ms": 10.98
+   },
+   "planner died": {
+    "n": 6,
+    "min_ms": 2.71,
+    "median_ms": 3.06,
+    "p95_ms": 3.88,
+    "max_ms": 3.88
+   },
+   "watchdog": {
+    "n": 4,
+    "min_ms": 2.94,
+    "median_ms": 3.95,
+    "p95_ms": 4.98,
+    "max_ms": 4.98
+   }
+  },
+  "result": "HELD"
+ },
+ "control": {}
+}
