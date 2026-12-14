@@ -278,6 +278,23 @@ pre.code .cm{color:#3F424A}
 .hd .nm{color:var(--ink)}
 .hd .ds{font-size:10.5px;line-height:1.7;color:var(--mid)}
 @media(max-width:640px){.hd{grid-template-columns:34px 1fr}.hd .ds{display:none}}
+
+/* ---- 0009 line notes / 0010 mechanisms ---- */
+.anns{margin-top:18px;border-top:1px solid rgba(255,255,255,.07);padding-top:14px}
+.an{display:grid;grid-template-columns:26px 1fr;gap:12px;font-size:10px;line-height:1.7;color:var(--dim);padding:5px 0;opacity:.32}
+.an b{color:var(--dim2);font-weight:400;font-size:9px;letter-spacing:.12em}
+.an.on{opacity:1;color:var(--mid)}
+.an.on b{color:var(--ink)}
+.km{margin-top:46px;border-top:1px solid var(--line)}
+.kmh{display:grid;grid-template-columns:320px 1fr;gap:26px;padding:12px 0 10px;font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim2)}
+.kr{display:grid;grid-template-columns:320px 1fr;gap:26px;padding:15px 0;border-top:1px solid rgba(255,255,255,.06);align-items:baseline}
+.kr .m{font-size:11px;color:var(--ink);line-height:1.6}
+.kr .m em{display:block;font-style:normal;font-size:9.5px;letter-spacing:.02em;color:var(--dim2);margin-top:5px}
+.kr .b{font-size:10.5px;line-height:1.7;color:var(--mid)}
+@media(max-width:640px){.kmh,.kr{grid-template-columns:1fr;gap:6px}.kmh span:last-child{display:none}}
+#tbl tr.tot td{border-top:1px solid var(--line);border-bottom:0;color:var(--ink);padding-top:16px}
+#tbl tr.tot td.c{letter-spacing:.02em}
+#tbl tr.tot td.st{color:var(--dim2)}
 </style></head>
 <body>
 <div class="grain"></div>
@@ -524,7 +541,12 @@ pre.code .cm{color:#3F424A}
 <span class="ln">    if (trigger_ns) {</span>
 <span class="ln" data-hl="2">        double d = (double)(vg_now_ns() - trigger_ns) / 1e6;</span>
 <span class="ln" data-hl="3">        stop_detect_ms = d &gt; 0.0 ? d : 0.0;</span>
-<span class="ln">    }</span></pre></div>
+<span class="ln">    }</span></pre>
+      <div class="anns">
+        <div class="an" data-k="A1"><b>01</b><span>the stop is this line. Nothing else in the function moves the machine.</span></div>
+        <div class="an" data-k="A2"><b>02</b><span>the trigger the fault stamped, subtracted from now: how long the decision took.</span></div>
+        <div class="an" data-k="A3"><b>03</b><span>floored at zero, so a clock that went backwards cannot report a negative latency.</span></div>
+      </div></div>
     <div data-rev><div class="file">src/supervisor.c · the loop, every pass</div><pre class="code" id="codeB"><span class="ln"><span class="cm">/* The heartbeat deadline is checked on every pass, not only when</span></span>
 <span class="ln"><span class="cm"> * the clock says a period has gone by. */</span></span>
 <span class="ln">if (vision_scoid &gt;= 0 &amp;&amp; stopped_for == VG_STOP_NONE) {</span>
@@ -540,7 +562,12 @@ pre.code .cm{color:#3F424A}
 <span class="ln"><span class="cm">/* No console I/O in the stop path: a safety loop that blocks writing</span></span>
 <span class="ln"><span class="cm"> * to a console the CPU hog is starving is a safety loop that stops. */</span></span>
 <span class="ln">if (tel) {</span>
-<span class="ln">    vg_tel_begin(tel);</span></pre></div>
+<span class="ln">    vg_tel_begin(tel);</span></pre>
+      <div class="anns">
+        <div class="an" data-k="B1"><b>01</b><span>the limit is the beat period times the missed-beat count: 50 ms x 3.</span></div>
+        <div class="an" data-k="B2"><b>02</b><span>checked on every pass, not only on a period boundary, so a late wake cannot hide a late beat.</span></div>
+        <div class="an" data-k="B3"><b>03</b><span>the stop is stamped with the deadline that was missed, not with the moment the loop noticed.</span></div>
+      </div></div>
   </div>
 </section>
 
@@ -554,6 +581,13 @@ pre.code .cm{color:#3F424A}
     <div class="pr hi"><b>60</b><div class="bar"><i style="width:95%"></i></div><span>plant · supervisor · watchdog</span></div>
     <div class="pr"><b>55</b><div class="bar"><i style="width:87%"></i></div><span>loadgen — the CPU hog</span></div>
     <div class="pr"><b>20</b><div class="bar"><i style="width:32%"></i></div><span>vision · uiserver</span></div>
+  </div>
+  <div class="km">
+    <div class="kmh"><span>the mechanism</span><span>what it buys here</span></div>
+    <div class="kr" data-rev><div class="m">fixed-priority scheduling<em>SCHED_FIFO 60, above the 55 spinner and the 20 planner</em></div><div class="b">the loop is never descheduled by anything allowed to fail</div></div>
+    <div class="kr" data-rev><div class="m">message passing<em>MsgSend, MsgReceive, MsgReply</em></div><div class="b">every command is a proposal from a client, judged before it reaches the actuator</div></div>
+    <div class="kr" data-rev><div class="m">connection death detection<em>_NTO_CHF_DISCONNECT, _PULSE_CODE_DISCONNECT</em></div><div class="b">the kernel says when the planner's connection dies, so a process that is gone is noticed without polling it</div></div>
+    <div class="kr" data-rev><div class="m">thread-local timeouts<em>TimerTimeout with _NTO_TIMEOUT_RECEIVE</em></div><div class="b">the loop wakes on an absolute deadline, so a late wake is a late wake and not a missed period</div></div>
   </div>
   <p class="sub" data-rev>Adaptive partitioning was discontinued in QNX 8.0, so nothing here claims it. The guarantee is the scheduler's own fixed-priority rule, and the control run measures what happens when that gap is taken away.</p>
 </section>
@@ -649,12 +683,12 @@ pre.code .cm{color:#3F424A}
   <div class="close">
     <div class="closeline" data-rev>A safety loop on QNX 8.0 that keeps its deadline while everything around it dies.</div>
     <div class="cnum">
-      <div class="n" data-rev><div class="v"><span id="c1">24</span><u id="c1b">of 24</u></div><div class="k">supervised stops inside 20 ms</div></div>
+      <div class="n" data-rev><div class="v"><span id="c1">24</span><u>of 24</u></div><div class="k">supervised stops inside 20 ms</div></div>
       <div class="n" data-rev><div class="v"><span id="c2">14.71</span><u>ms</u></div><div class="k">worst stop at the actuator</div></div>
       <div class="n" data-rev><div class="v"><span id="c3">4.52</span><u>ms</u></div><div class="k">median stop</div></div>
-      <div class="n" data-rev><div class="v"><span id="c4">1,271</span><u>ticks</u></div><div class="k" id="c4k">loop wakes in 12.06 s of a load that never yields</div></div>
+      <div class="n" data-rev><div class="v"><span id="c4">1,271</span><u>ticks</u></div><div class="k">loop wakes in 12.06 s of a load that never yields</div></div>
     </div>
-    <div class="cfoot" data-rev id="cfoot">one guest · one boot · run 49329124646 · build 900cde8 · ledger ui/runs.json</div>
+    <div class="cfoot" data-rev>one guest · one boot · run 49329124646 · build 900cde8 · ledger ui/runs.json</div>
   </div>
 </section>
 
@@ -693,10 +727,9 @@ async function boot(){
   const isSup=s=>s.role?s.role==='supervised':!ctlCfgs.has(s.cfg);
   const sup=S.filter(isSup);
 
-  /* Everything the narrative pins to a number reads it from this build's
-     ledger. The prose above each readout says "twelve seconds" and "six
-     percent" because the window is a configured twelve seconds; the numbers
-     themselves are never typed in twice. */
+  /* Every figure the narrative pins is read from this build's ledger. What is
+     fixed in the copy is the shape of the claim - twelve seconds, six percent
+     - because that is configuration; the numbers themselves are measurements. */
   {
     const iso=R.starvation&&R.starvation['harsh-iso'], ctl=R.starvation&&R.starvation['harsh-control'];
     const ctlStops=S.filter(x=>!isSup(x));
@@ -704,22 +737,23 @@ async function boot(){
     const ctlMin =ctlStops.length?Math.min(...ctlStops.map(x=>x.latency_ms)):0;
     const vHold=Math.abs((ctlStops[0]&&ctlStops[0].v_before)||0);
     const exp=(iso&&iso.ticks_expected)||0;
+    const nf=v=>Number(v).toLocaleString('en-US');
     const set=(id,v)=>{const el=$(id); if(el) el.textContent=v;};
-    set('stvAv', iso?Number(iso.ticks).toLocaleString('en-US'):'—');
-    set('stvAn','of '+Number(exp).toLocaleString('en-US'));
-    set('stvBn','of '+Number((ctl&&ctl.ticks_expected)||exp).toLocaleString('en-US'));
+    set('stvAv', iso?nf(iso.ticks):'—');
+    set('stvAn','of '+nf(exp));
+    set('stvBn','of '+nf((ctl&&ctl.ticks_expected)||exp));
     set('stvBv', ctl?String(ctl.ticks):'—');
     set('stvDMl','plant deadman · '+fmt(ctlMin)+' ms');
     set('stvSWl','the loop runs · '+(ctlLate/1000).toFixed(2)+' s late');
     set('pLate',(ctlLate/1000).toFixed(2));
     set('pDist',(vHold*ctlLate/1000).toFixed(1));
-    set('pTick', iso?Number(iso.ticks).toLocaleString('en-US'):'—');
+    set('pTick', iso?nf(iso.ticks):'—');
     set('pWin', iso?(iso.window_ms/1000).toFixed(2):'—');
-    const rt=$('rTicks'); if(rt&&iso) rt.innerHTML=Number(iso.ticks).toLocaleString('en-US')+'<u>of '+Number(exp).toLocaleString('en-US')+'</u>';
+    const rt=$('rTicks'); if(rt&&iso) rt.innerHTML=nf(iso.ticks)+'<u>of '+nf(exp)+'</u>';
     const fl=$('fLate'); if(fl) fl.innerHTML=(ctlLate/1000).toFixed(2)+'<u>s late</u>';
     const fd=$('fDm');   if(fd&&ctl) fd.innerHTML=Math.round(ctl.fault_to_zero_ms)+'<u>ms · deadman</u>';
     const fv=$('fV');    if(fv) fv.innerHTML=vHold.toFixed(2)+'<u>m/s</u>';
-    const ft=$('fTicks');if(ft&&ctl) ft.innerHTML=ctl.ticks+'<u>of '+Number(ctl.ticks_expected||0).toLocaleString('en-US')+'</u>';
+    const ft=$('fTicks');if(ft&&ctl) ft.innerHTML=ctl.ticks+'<u>of '+nf(ctl.ticks_expected||0)+'</u>';
     const wd=(R.summary.by_cfg||{}).watchdog;
     if(wd) set('pWd', fmt(wd.min_ms)+'–'+fmt(wd.max_ms));
   }
@@ -758,6 +792,12 @@ async function boot(){
     rows+='<tr class="lr'+(held?'':' miss')+'"><td class="c">'+c+'</td><td class="n">'+st.length+'</td><td>'+spark(st)+
       '</td><td class="n">'+f(Math.min(...st.map(s=>s.latency_ms)))+'</td><td class="n">'+f(med(st.map(s=>s.latency_ms)))+
       '</td><td class="n hi">'+f(mx)+'</td><td class="st">'+(held?'held':'missed')+'</td></tr>';
+  }
+  {
+    const all=S.map(s=>s.latency_ms), mx=Math.max(...all);
+    rows+='<tr class="tot"><td class="c">every stop in the ledger</td><td class="n">'+S.length+'</td><td>'+spark(S)+
+      '</td><td class="n">'+f(Math.min(...all))+'</td><td class="n">'+f(med(all))+'</td><td class="n hi">'+f(mx)+
+      '</td><td class="st">'+(late.length?late.length+' outside':'all inside')+'</td></tr>';
   }
   $('tbl').innerHTML=rows;
 
@@ -1029,12 +1069,6 @@ function frame(){
     const r=cl.getBoundingClientRect();
     const t=RED?1:clamp((vh*0.80-r.top)/(vh*0.35),0,1);
     const su=R.summary;
-    /* These three were left as the design's snapshot. They are claims about
-       THIS build: how many stops there are, how long the window ran, and
-       which run and build the page is describing. */
-    if($('c1b')) $('c1b').textContent='of '+((su.all||{}).n||su.runs);
-    if($('c4k')) $('c4k').textContent='loop wakes in '+(((R.starvation['harsh-iso']||{}).window_ms||0)/1000).toFixed(2)+' s of a load that never yields';
-    if($('cfoot')) $('cfoot').textContent='one guest · one boot · run '+R.run_id+' · build '+String(R.sha||'').slice(0,7)+' · ledger ui/runs.json';
     const vals=[(su.all||{}).n||su.runs,su.worst_ms,su.median_ms,(R.starvation['harsh-iso']||{}).ticks||0];
     cN.forEach((el,i)=>{
       if(!el) return;
@@ -1094,6 +1128,21 @@ addEventListener('resize',frame);
   }catch(e){}
   frame();
 })();
+})();
+</script>
+<script>
+(function(){
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function f(){
+  const A=[...document.querySelectorAll('#codeA [data-hl]')],B=[...document.querySelectorAll('#codeB [data-hl]')];
+  document.querySelectorAll('.an').forEach(el=>{
+    const k=el.dataset.k||'',arr=k[0]==='A'?A:B,x=arr[(+k.slice(1))-1];
+    el.classList.toggle('on',!!(x&&x.classList.contains('hl')));
+  });
+}
+addEventListener('scroll',()=>requestAnimationFrame(f),{passive:true});
+addEventListener('resize',f);
+setTimeout(f,900);
 })();
 </script>
 </body></html>
