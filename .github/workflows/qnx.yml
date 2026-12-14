@@ -327,7 +327,13 @@ jobs:
         if: always() && github.ref == 'refs/heads/main'
         run: |
           mkdir -p site
-          cp ui/index.html site/index.html
+          # The page is self-contained for images but loads its typefaces from
+          # fonts/ next to it, so the whole ui tree ships: index.html, fonts/,
+          # anything else the page asks for. runs.json is never shipped from
+          # the tree - the ledger for THIS build is generated below, and a
+          # stale one must not be publishable by accident.
+          cp -r ui/. site/
+          rm -f site/runs.json site/index.source.html
           if [ -s ui/capture.json ]; then
             cp ui/capture.json site/capture.json
             echo "capture: $(jq '.frames | length' ui/capture.json) frames"
