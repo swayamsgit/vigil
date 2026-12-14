@@ -244,7 +244,7 @@ static resmgr_connect_funcs_t connect_funcs;
 static resmgr_io_funcs_t      io_funcs;
 static iofunc_attr_t          attr;
 
-/* 1 kHz: integrate the machine and run the deadman. */
+/* 200 Hz (5 ms): integrate the machine and run the deadman. */
 static void *plant_thread(void *arg)
 {
     const uint64_t period_ns = 5000000ull;   /* 5 ms: 200 Hz, which an emulated guest can sustain */

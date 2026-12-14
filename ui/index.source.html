@@ -247,6 +247,37 @@ pre.code .cm{color:#3F424A}
 #tbl tr.miss td.st{color:var(--stop)}
 #tbl tr.lr{opacity:0}
 @media(max-width:640px){.rig{grid-template-columns:1fr}.rig .node{border-right:0;border-bottom:1px solid var(--line)}.chips{grid-template-columns:1fr}.cnum{grid-template-columns:1fr 1fr;gap:20px}.closeline{font-size:25px}.cnum .n .v{font-size:24px}}
+
+/* ---- 0010 the run ---- */
+.order{margin-top:44px;border-top:1px solid var(--line)}
+.ord{display:grid;grid-template-columns:56px 250px 1fr;gap:20px;padding:15px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:11px;color:var(--mid);align-items:baseline}
+.ord b{color:var(--ink);font-weight:400;font-variant-numeric:tabular-nums}
+.ord .nm{color:var(--ink)}
+.ord .ds{font-size:10.5px;color:var(--dim);line-height:1.6}
+.tl{display:block;width:100%;max-width:1000px;height:auto;margin-top:36px;overflow:visible}
+.tl .tlax{stroke:rgba(255,255,255,.20);stroke-width:1}
+.tl .tk{stroke:rgba(255,255,255,.34);stroke-width:1;opacity:0}
+.tl .dt{fill:#EDEEF0;opacity:0}
+.tl .t{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:.14em;fill:#3F424A;opacity:0}
+.tl .l{font-family:'JetBrains Mono',monospace;font-size:9.5px;letter-spacing:.04em;fill:#9DA0A7;opacity:0}
+/* ---- 0011 the second guard ---- */
+.fixes{display:grid;grid-template-columns:1fr 1fr 1fr;gap:34px;margin-top:52px;border-top:1px solid var(--line);padding-top:26px}
+.fx .k{font-size:9px;letter-spacing:.16em;color:var(--dim2);text-transform:uppercase;margin-bottom:12px}
+.fx p{font-size:11.5px;line-height:1.85;color:var(--mid)}
+/* ---- 0012 after the stop ---- */
+.arms{margin-top:44px;border-top:1px solid var(--line)}
+.ar{display:grid;grid-template-columns:110px 1fr;gap:22px;padding:14px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:11px;color:var(--mid);align-items:baseline}
+.ar b{font-weight:400;font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim2)}
+.ar.ok b{color:var(--ink)}
+@media(max-width:640px){.ord{grid-template-columns:44px 1fr}.ord .ds{display:none}.fixes{grid-template-columns:1fr;gap:22px}.ar{grid-template-columns:1fr;gap:6px}}
+
+/* ---- 0014 real hardware ---- */
+.hard{margin-top:44px;border-top:1px solid var(--line)}
+.hd{display:grid;grid-template-columns:44px 250px 1fr;gap:20px;padding:16px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:11px;align-items:baseline}
+.hd b{color:var(--dim2);font-weight:400;font-size:9px;letter-spacing:.14em}
+.hd .nm{color:var(--ink)}
+.hd .ds{font-size:10.5px;line-height:1.7;color:var(--mid)}
+@media(max-width:640px){.hd{grid-template-columns:34px 1fr}.hd .ds{display:none}}
 </style></head>
 <body>
 <div class="grain"></div>
@@ -471,7 +502,7 @@ pre.code .cm{color:#3F424A}
 </section>
 
 <section id="code">
-  <div class="gut"><b>0009</b><i>19:39:26Z</i><i>SOURCE</i></div>
+  <div class="gut"><b>0009</b><i id="t9">19:39:26Z</i><i>SOURCE</i></div>
   <div class="eyebrow" data-rev>entry 0009 — source</div>
   <h2 data-rev>The stop is four assignments and a devctl. <em>It is not a request.</em></h2>
   <p class="sub" data-rev>From src/supervisor.c, unchanged. The highlighted lines are the ones that matter: the command to zero, the measurement of how long the decision took, and the heartbeat limit that fires it.</p>
@@ -514,7 +545,7 @@ pre.code .cm{color:#3F424A}
 </section>
 
 <section id="qnx">
-  <div class="gut"><b>0010</b><i>19:39:26Z</i><i>PLATFORM</i></div>
+  <div class="gut"><b>0010</b><i id="t10">19:39:26Z</i><i>PLATFORM</i></div>
   <div class="eyebrow" data-rev>entry 0010 — platform</div>
   <h2 data-rev>What QNX is actually buying: a priority rule the kernel <em>cannot be talked out of</em>.</h2>
   <p class="sub" data-rev>QNX 8.0 runs the safety loop at fixed priority 60, above every process allowed to propose motion. A thread at a higher priority runs whenever it is ready, so the planner cannot be alive and also starve the loop. The partition is the point: the supervisor's ability to run does not depend on the planner being alive, because the planner was never above it.</p>
@@ -528,24 +559,108 @@ pre.code .cm{color:#3F424A}
 </section>
 
 
+
+<section id="run">
+  <div class="gut"><b>0011</b><i id="t11">19:39:26Z</i><i>THE RUN</i></div>
+  <div class="eyebrow" data-rev>entry 0011 — the run</div>
+  <h2 data-rev>Two seconds after the box comes up, the planner starts. <em>Everything above it was already running.</em></h2>
+  <p class="sub" data-rev>launch runs at 63, the highest priority on the box, and starts the machine in the order that matters. The planner is the last thing to arrive and the only thing allowed to propose motion.</p>
+  <div class="order">
+    <div class="ord" data-rev><b>63</b><div class="nm">launch</div><div class="ds">sets the priorities, creates the telemetry block, starts everything else</div></div>
+    <div class="ord" data-rev><b>60</b><div class="nm">plant · supervisor · watchdog</div><div class="ds">started before a planner exists, so nothing has to be trusted first</div></div>
+    <div class="ord" data-rev><b>20</b><div class="nm">uiserver</div><div class="ds">serves the interface and the telemetry as JSON</div></div>
+    <div class="ord" data-rev><b>—</b><div class="nm">two seconds</div><div class="ds">the launcher waits, then starts the planner below all of it</div></div>
+    <div class="ord" data-rev><b>20</b><div class="nm">vision</div><div class="ds">sweeps the rail, proposes velocity, and is the process every fault is aimed at</div></div>
+  </div>
+  <p class="sub" data-rev style="margin-top:34px;max-width:660px">Then the timeline runs itself. Every fault lands on a clock, and the same run is repeatable by anyone with the image.</p>
+  <svg class="tl" id="tl" viewBox="0 0 900 170">
+    <line class="tlax" id="tlax" x1="60" y1="86" x2="60" y2="86"/>
+    <g id="tlm"></g>
+  </svg>
+  <div class="reads3">
+    <div data-rev><div class="k">the loop's own thread</div><div class="v">1<u>tick thread</u></div></div>
+    <div data-rev><div class="k">loop wakes, 12.06 s window</div><div class="v" id="rTicks">1,271<u>of 1,206</u></div></div>
+    <div data-rev><div class="k">deadline misses</div><div class="v">0<u>in 24 stops</u></div></div>
+    <div data-rev><div class="k">memory footprint</div><div class="v">—<u>not measured</u></div></div>
+  </div>
+  <p class="sub" data-rev style="margin-top:26px;max-width:660px">The cost the entry can show is the one it measured: one tick thread, a 100 Hz period, and 1,271 wakes in a 12.06 s window while four threads held the CPU without yielding. No memory figure is published, so none is quoted.</p>
+</section>
+
+<section id="guard">
+  <div class="gut"><b>0012</b><i id="t12">19:39:26Z</i><i>SECOND GUARD</i></div>
+  <div class="eyebrow" data-rev>entry 0012 — the second guard</div>
+  <h2 data-rev>The watchdog shares no state with the loop it watches. <em>That is the whole point of it.</em></h2>
+  <p class="sub" data-rev>The supervisor pulses it every control period. If the pulses stop, the supervisor is gone or wedged, and the watchdog takes the actuator to zero on its own registration with the plant. It does not ask the supervisor, and it does not share a thread, a buffer or a lock with it.</p>
+  <div class="reads3" style="margin-top:44px">
+    <div data-rev><div class="k">silence that trips it</div><div class="v">40<u>ms</u></div></div>
+    <div data-rev><div class="k">how often it checks</div><div class="v">5<u>ms</u></div></div>
+    <div data-rev><div class="k">its stops, three runs</div><div class="v">2.03–5.00<u>ms</u></div></div>
+    <div data-rev><div class="k">armed when</div><div class="v">after<u>the first pulse</u></div></div>
+  </div>
+  <div class="fixes">
+    <div class="fx" data-rev>
+      <div class="k">it did not fire, once</div>
+      <p>The first version waited on a receive timeout. The timeout was never armed, so a silent supervisor looked exactly like a busy one. It is now a thread that sleeps and pulses on its own clock, which is a clock nothing the supervisor does can disarm.</p>
+    </div>
+    <div class="fx" data-rev>
+      <div class="k">it lost the race, once</div>
+      <p>At a 20 ms check the watchdog landed on the same tick as the plant's 60 ms deadman, and two of three kill runs were stopped by the deadman instead of by the watchdog. The window is still 40 ms; the check is 5 ms, so the granularity of the check no longer decides which authority gets there first.</p>
+    </div>
+    <div class="fx" data-rev>
+      <div class="k">it does not nag</div>
+      <p>A stop is an event, not a state. Before the latch it re-issued the stop on every check tick for as long as the supervisor stayed dead, which buried the one stop that mattered under hundreds of copies and made the measured latency grow with every tick. One trip, then it waits for the supervisor to speak again before re-arming.</p>
+    </div>
+  </div>
+</section>
+
+<section id="after">
+  <div class="gut"><b>0013</b><i id="t13">19:39:26Z</i><i>AFTER</i></div>
+  <div class="eyebrow" data-rev>entry 0013 — after the stop</div>
+  <h2 data-rev>It cannot be talked back into running. <em>It can only be asked, and refused.</em></h2>
+  <p class="sub" data-rev>Once the loop has latched, the machine stays stopped until an operator re-arms it, and the operator's message is not what decides. The loop looks for a connected, heartbeating planner itself and refuses while either is missing. What the operator gets is attribution: the re-arm is recorded against the connection that asked.</p>
+  <div class="arms">
+    <div class="ar ok" data-rev><b>accepted</b><span>a planner is connected and heartbeating, and the fault is gone</span></div>
+    <div class="ar" data-rev><b>refused</b><span>this connection is not the registered operator</span></div>
+    <div class="ar" data-rev><b>refused</b><span>the machine is already under command</span></div>
+    <div class="ar" data-rev><b>refused</b><span>no planner is connected</span></div>
+    <div class="ar" data-rev><b>refused</b><span>the planner is connected but not heartbeating</span></div>
+  </div>
+  <p class="sub" data-rev style="margin-top:32px;max-width:660px">The run does restart the planner: at T+8, two seconds after the kill, vision is started again and the loop sees a new registration. It does not restart the supervisor. When the safety loop itself is killed the watchdog stops the machine and the run ends there. Restarting the safety loop is a deployment question, and this entry does not answer it.</p>
+</section>
+
+
+<section id="hard">
+  <div class="gut"><b>0014</b><i id="t14">19:39:26Z</i><i>REAL</i></div>
+  <div class="eyebrow" data-rev>entry 0014 — real hardware</div>
+  <h2 data-rev>None of this ran on a machine. <em>Here is what would have to change.</em></h2>
+  <p class="sub" data-rev>The demo is a QNX guest in software emulation driving a 200 Hz model of a plant. Four things separate that from an arm on a bench, and not one of them is a scheduling change.</p>
+  <div class="hard">
+    <div class="hd" data-rev><b>01</b><div class="nm">the drive's own deadman</div><div class="ds">Here it is a thread in the plant, checked every 5 ms. On hardware it belongs in the drive, below every line of software, so a wedged kernel still loses the actuator.</div></div>
+    <div class="hd" data-rev><b>02</b><div class="nm">a clock that is not the host's</div><div class="ds">The guest runs under software emulation on a shared runner, so wake jitter is the host's, not the loop's. A real board gives the loop a timer nothing else contends for.</div></div>
+    <div class="hd" data-rev><b>03</b><div class="nm">a watchdog that is not a process</div><div class="ds">Here the watchdog is a process at 60. On hardware the last line is a chip that drops the drive if it stops being petted, so the failure it covers includes the operating system.</div></div>
+    <div class="hd" data-rev><b>04</b><div class="nm">limits, and a safety function</div><div class="ds">The envelope here is a rule in code against a model. A real machine's limits come from the machine, and the function that enforces them is certified, which this entry is not and does not claim.</div></div>
+  </div>
+  <p class="sub" data-rev style="margin-top:30px;max-width:660px">What carries over unchanged is the only thing the entry claims: whether the loop runs does not depend on the process that proposes motion.</p>
+</section>
+
 <section id="close">
-  <div class="gut"><b>0011</b><i>19:39:26Z</i><i>CLOSE</i></div>
-  <div class="eyebrow" data-rev>entry 0011 — the claim</div>
+  <div class="gut"><b>0015</b><i id="t15">19:39:26Z</i><i>CLOSE</i></div>
+  <div class="eyebrow" data-rev>entry 0015 — the claim</div>
   <div class="close">
     <div class="closeline" data-rev>A safety loop on QNX 8.0 that keeps its deadline while everything around it dies.</div>
     <div class="cnum">
-      <div class="n" data-rev><div class="v"><span id="c1">24</span><u>of 24</u></div><div class="k">supervised stops inside 20 ms</div></div>
+      <div class="n" data-rev><div class="v"><span id="c1">24</span><u id="c1b">of 24</u></div><div class="k">supervised stops inside 20 ms</div></div>
       <div class="n" data-rev><div class="v"><span id="c2">14.71</span><u>ms</u></div><div class="k">worst stop at the actuator</div></div>
       <div class="n" data-rev><div class="v"><span id="c3">4.52</span><u>ms</u></div><div class="k">median stop</div></div>
-      <div class="n" data-rev><div class="v"><span id="c4">1,271</span><u>ticks</u></div><div class="k">loop wakes in 12.06 s of a load that never yields</div></div>
+      <div class="n" data-rev><div class="v"><span id="c4">1,271</span><u>ticks</u></div><div class="k" id="c4k">loop wakes in 12.06 s of a load that never yields</div></div>
     </div>
-    <div class="cfoot" data-rev>one guest · one boot · run 49329124646 · build 900cde8 · ledger ui/runs.json</div>
+    <div class="cfoot" data-rev id="cfoot">one guest · one boot · run 49329124646 · build 900cde8 · ledger ui/runs.json</div>
   </div>
 </section>
 
 <section id="who">
-  <div class="gut"><b>0012</b><i>19:39:26Z</i><i>ENTRY</i></div>
-  <div class="eyebrow" data-rev>entry 0012 — entry</div>
+  <div class="gut"><b>0016</b><i id="t16">19:39:26Z</i><i>ENTRY</i></div>
+  <div class="eyebrow" data-rev>entry 0016 — entry</div>
   <h2 data-rev>Built for the QNX Global Hackathon, on a guest that fits on a laptop.</h2>
   <div class="who" data-rev>
     <div><div class="k">built by</div><div class="v"><b>Swayams Mohanty</b><br>Odisha University of Technology and Research, Bhubaneswar</div></div>
@@ -581,7 +696,7 @@ async function boot(){
   S.feat=worst; const lat=worst.latency_ms;
   $('t1').textContent=R.generated.slice(11,19);
   $('t2').textContent=$('t1').textContent; $('t3').textContent=$('t1').textContent;
-  $('t4').textContent=$('t1').textContent; $('t5').textContent=$('t1').textContent; $('t6').textContent=$('t1').textContent; $('t7').textContent=$('t1').textContent; $('t8').textContent=$('t1').textContent;
+  $('t4').textContent=$('t1').textContent; $('t5').textContent=$('t1').textContent; $('t6').textContent=$('t1').textContent; $('t7').textContent=$('t1').textContent; $('t8').textContent=$('t1').textContent; $('t9').textContent=$('t1').textContent; $('t10').textContent=$('t1').textContent; $('t11').textContent=$('t1').textContent; $('t12').textContent=$('t1').textContent; $('t13').textContent=$('t1').textContent; $('t14').textContent=$('t1').textContent; $('t15').textContent=$('t1').textContent; $('t16').textContent=$('t1').textContent;
   $('dl').textContent=dl+' ms'; $('dl2').textContent=dl+' ms deadline';
   $('nn').textContent=sup.length+' supervised stops';
   $('sub').textContent='run '+R.run_id+' · '+worst.cfg+' · fault '+worst.fault+' · reason '+worst.reason_name+' · zero at '+fmt(lat)+' ms of a '+dl+' ms deadline.';
@@ -883,6 +998,12 @@ function frame(){
     const r=cl.getBoundingClientRect();
     const t=RED?1:clamp((vh*0.80-r.top)/(vh*0.35),0,1);
     const su=R.summary;
+    /* These three were left as the design's snapshot. They are claims about
+       THIS build: how many stops there are, how long the window ran, and
+       which run and build the page is describing. */
+    if($('c1b')) $('c1b').textContent='of '+((su.all||{}).n||su.runs);
+    if($('c4k')) $('c4k').textContent='loop wakes in '+(((R.starvation['harsh-iso']||{}).window_ms||0)/1000).toFixed(2)+' s of a load that never yields';
+    if($('cfoot')) $('cfoot').textContent='one guest · one boot · run '+R.run_id+' · build '+String(R.sha||'').slice(0,7)+' · ledger ui/runs.json';
     const vals=[(su.all||{}).n||su.runs,su.worst_ms,su.median_ms,(R.starvation['harsh-iso']||{}).ticks||0];
     cN.forEach((el,i)=>{
       if(!el) return;
@@ -897,6 +1018,49 @@ window.addEventListener('resize',frame);
   R=await (await fetch('runs.json')).json();
   const s=R.summary;
   $('fTicks').innerHTML=(R.starvation['harsh-control']||{}).ticks+'<u>of '+((R.starvation['harsh-control']||{}).ticks_expected||0).toLocaleString('en-US')+'</u>';
+  frame();
+})();
+})();
+</script>
+<script>
+/* ---- 0010: the fault timeline, drawn from the launcher's own clock ---- */
+(function(){
+const $=id=>document.getElementById(id);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const RED=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const M=[[0,'running under vision control',1],[6,'the planner is killed',0],[8,'the planner is restarted',1],
+ [10,'four threads at 55',0],[14,'fault three, under load',1],[19,'the CPU is released',0],[20,'verdict',1]];
+const g=$('tlm'),ax=$('tlax');
+const NS='http://www.w3.org/2000/svg';
+const items=M.map(([t,label,up])=>{
+  const x=60+40*t;
+  const mk=(n,at)=>document.createElementNS(NS,n);
+  const tk=mk('line');tk.setAttribute('x1',x);tk.setAttribute('x2',x);tk.setAttribute('y1',78);tk.setAttribute('y2',94);tk.setAttribute('class','tk');g.appendChild(tk);
+  const dt=mk('circle');dt.setAttribute('cx',x);dt.setAttribute('cy',86);dt.setAttribute('r',2.6);dt.setAttribute('class','dt');g.appendChild(dt);
+  const t1=mk('text');t1.setAttribute('x',x);t1.setAttribute('y',up?56:110);t1.setAttribute('text-anchor',t>=19?'end':'middle');t1.setAttribute('class','t');t1.textContent='T+'+t;g.appendChild(t1);
+  const t2=mk('text');t2.setAttribute('x',x);t2.setAttribute('y',up?70:124);t2.setAttribute('text-anchor',t>=19?'end':'middle');t2.setAttribute('class','l');t2.textContent=label;g.appendChild(t2);
+  return [tk,dt,t1,t2];
+});
+function frame(){
+  const sv=$('tl'); if(!sv) return;
+  const r=sv.getBoundingClientRect();
+  const t=RED?1:clamp((innerHeight*0.92-r.top)/(innerHeight*0.50),0,1);
+  const e=clamp(t*1.6,0,1);
+  ax.setAttribute('x2',(60+800*e).toFixed(1));
+  items.forEach(([tk,dt,t1,t2],i)=>{
+    const p=clamp((t-i*0.09)*3,0,1);
+    tk.style.opacity=p*0.9; dt.style.opacity=p; t1.style.opacity=p; t2.style.opacity=p;
+  });
+}
+addEventListener('scroll',()=>requestAnimationFrame(frame),{passive:true});
+addEventListener('resize',frame);
+(async()=>{
+  try{
+    const R=await (await fetch('runs.json')).json();
+    const s=R.starvation['harsh-iso']||{};
+    const el=$('rTicks');
+    if(el&&s.ticks) el.innerHTML=s.ticks.toLocaleString('en-US')+'<u>of '+(s.ticks_expected||0).toLocaleString('en-US')+'</u>';
+  }catch(e){}
   frame();
 })();
 })();
