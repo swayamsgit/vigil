@@ -295,6 +295,21 @@ pre.code .cm{color:#3F424A}
 #tbl tr.tot td{border-top:1px solid var(--line);border-bottom:0;color:var(--ink);padding-top:16px}
 #tbl tr.tot td.c{letter-spacing:.02em}
 #tbl tr.tot td.st{color:var(--dim2)}
+
+/* ---- index ---- */
+.idx{display:grid;grid-template-columns:1fr 1fr;gap:0 54px;margin-top:44px}
+.ix{display:grid;grid-template-columns:56px 1fr;gap:16px;padding:11px 0;border-bottom:1px solid rgba(255,255,255,.06);
+ text-decoration:none;color:var(--mid);font-size:11px;line-height:1.65}
+.ix b{color:var(--dim2);font-weight:400;font-size:9px;letter-spacing:.14em;padding-top:2px}
+.ix:hover span,.ix:hover b{color:var(--ink)}
+/* ---- 0015 the four rules ---- */
+.rules{margin-top:44px;border-top:1px solid var(--line)}
+.rl{display:grid;grid-template-columns:44px 150px 300px 1fr;gap:20px;padding:15px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:11px;align-items:baseline}
+.rl b{color:var(--dim2);font-weight:400;font-size:9px;letter-spacing:.14em}
+.rl .nm{color:var(--ink)}
+.rl .cd{font-size:10.5px;color:var(--mid)}
+.rl .ds{font-size:10.5px;line-height:1.7;color:var(--dim)}
+@media(max-width:900px){.idx{grid-template-columns:1fr;gap:0}.rl{grid-template-columns:34px 1fr;gap:8px}.rl .cd,.rl .ds{grid-column:2}}
 </style></head>
 <body>
 <div class="grain"></div>
@@ -320,7 +335,32 @@ pre.code .cm{color:#3F424A}
   </div>
 </header>
 
-<section>
+<section id="index">
+  <div class="gut"><b>—</b><i>INDEX</i></div>
+  <div class="eyebrow" data-rev>index — the entry in one screen</div>
+  <h2 data-rev>Sixteen entries, and the claim each one makes.</h2>
+  <div class="idx">
+    <a class="ix" href="#stop" data-rev><b>0002</b><span>the stop is not a request; it is the last thing the loop does</span></a>
+    <a class="ix" href="#record" data-rev><b>0003</b><span>every stop in the ledger, as the plant measured it</span></a>
+    <a class="ix" href="#mech" data-rev><b>0004</b><span>the planner goes quiet; five things happen and none ask permission</span></a>
+    <a class="ix" href="#fail" data-rev><b>0005</b><span>with the gap removed, the loop barely runs at all</span></a>
+    <a class="ix" href="#cmp" data-rev><b>0006</b><span>the same fault twice, with the gap and with it removed</span></a>
+    <a class="ix" href="#dist" data-rev><b>0007</b><span>every stop on one axis; the supervised ones have no tail</span></a>
+    <a class="ix" href="#env" data-rev><b>0008</b><span>one guest, two emulated cores, and a clock inside it</span></a>
+    <a class="ix" href="#code" data-rev><b>0009</b><span>the stop is four assignments and a devctl</span></a>
+    <a class="ix" href="#qnx" data-rev><b>0010</b><span>what QNX buys: a priority rule the kernel cannot be talked out of</span></a>
+    <a class="ix" href="#run" data-rev><b>0011</b><span>the planner starts two seconds after everything above it</span></a>
+    <a class="ix" href="#guard" data-rev><b>0012</b><span>the watchdog shares no state with the loop it watches</span></a>
+    <a class="ix" href="#after" data-rev><b>0013</b><span>it cannot be talked back into running, only asked and refused</span></a>
+    <a class="ix" href="#hard" data-rev><b>0014</b><span>none of this ran on a machine; four things would have to change</span></a>
+    <a class="ix" href="#rules" data-rev><b>0015</b><span>four rules on every proposal, and the first match denies it</span></a>
+    <a class="ix" href="#close" data-rev><b>0016</b><span>the claim, with the numbers under it</span></a>
+    <a class="ix" href="#who" data-rev><b>0017</b><span>who built it</span></a>
+  </div>
+</section>
+
+
+<section id="stop">
   <div class="gut"><b>0002</b><i id="t2">19:39:26Z</i><i>STOP</i></div>
   <div class="eyebrow">entry 0002 — stop</div>
   <h2>The stop is not a request. It is the last thing the loop does.</h2>
@@ -343,7 +383,7 @@ pre.code .cm{color:#3F424A}
   </div>
 </section>
 
-<section>
+<section id="record">
   <div class="gut"><b>0003</b><i id="t3">19:39:26Z</i><i>RECORD</i></div>
   <div class="eyebrow">entry 0003 — record</div>
   <h2 id="mhead"></h2>
@@ -466,7 +506,7 @@ pre.code .cm{color:#3F424A}
 <section id="dist">
   <div class="gut"><b>0007</b><i id="t7">19:39:26Z</i><i>DISTRIBUTION</i></div>
   <div class="eyebrow" data-rev>entry 0007 — distribution</div>
-  <h2 data-rev>Every stop in the ledger, on one axis. <em>There is no tail.</em></h2>
+  <h2 data-rev>Every stop in the ledger, on one axis. <em>The supervised ones have no tail.</em></h2>
   <p class="sub" data-rev>Log time, because the two conditions are three orders of magnitude apart. Each dot is one stop at the actuator. The line is the deadline.</p>
   <svg class="dist" id="distSvg" viewBox="0 0 900 260" preserveAspectRatio="none"></svg>
 </section>
@@ -677,9 +717,25 @@ pre.code .cm{color:#3F424A}
   <p class="sub" data-rev style="margin-top:30px;max-width:660px">What carries over unchanged is the only thing the entry claims: whether the loop runs does not depend on the process that proposes motion.</p>
 </section>
 
+<section id="rules">
+  <div class="gut"><b>0015</b><i id="t15">19:39:26Z</i><i>RULES</i></div>
+  <div class="eyebrow" data-rev>entry 0015 — what it judges</div>
+  <h2 data-rev>Every proposal passes four rules, in this order. <em>The first match denies it.</em></h2>
+  <p class="sub" data-rev>The loop is the only process that can command the actuator, so a command from the planner is a proposal it judges before anything moves. The order is the design: a machine that is already stopped is checked before the proposal's value is even read.</p>
+  <div class="rules">
+    <div class="rl" data-rev><b>01</b><div class="nm">latched</div><div class="cd">the machine is already stopped</div><div class="ds">Denied, and the latch stands. A restarted planner does not get to take the machine back on its own.</div></div>
+    <div class="rl" data-rev><b>02</b><div class="nm">identity</div><div class="cd">the session number, on the connection the loop registered</div><div class="ds">Every registration is issued a new session, so a proposal carrying the previous one is from an earlier run. Denied before its velocity is looked at.</div></div>
+    <div class="rl" data-rev><b>03</b><div class="nm">envelope</div><div class="cd">VG_MAX_VELOCITY, 1.0 m/s</div><div class="ds">Refused, not clamped. The loop does not quietly correct a command it was given.</div></div>
+    <div class="rl" data-rev><b>04</b><div class="nm">freshness</div><div class="cd">the proposal's stamp against VG_CMD_MAX_AGE_MS, 100 ms</div><div class="ds">A stale command is a wrong command even when its value is legal. The stamp is the planner's, not the loop's.</div></div>
+    <div class="rl ok" data-rev><b>—</b><div class="nm">allowed</div><div class="cd">nothing matched</div><div class="ds">The velocity is applied and the count goes up.</div></div>
+  </div>
+  <p class="sub" data-rev style="margin-top:30px;max-width:660px">A denial does not stop the machine and does not change its velocity. The loop re-issues the last velocity it allowed, once per period, so the actuator hears from the loop at the loop rate and the plant's deadman can stay short without ever firing while the loop is healthy. A denied proposal therefore changes nothing at all. It is counted, and only the first few are printed, because console output is not free and this loop must never park on it.</p>
+  <p class="sub" data-rev style="margin-top:16px;max-width:660px">The four rules are one if-else chain in the VG_MSG_PROPOSAL case of the loop, in that order: VG_RULE_LATCHED, VG_RULE_IDENTITY, VG_RULE_ENVELOPE, VG_RULE_FRESHNESS. The identity test is msg.prop.session against vision_session and info.scoid against vision_scoid; the session is incremented on every registration. The re-issue is refresh_command(), which sends last_velocity once per period.</p>
+</section>
+
 <section id="close">
-  <div class="gut"><b>0015</b><i id="t15">19:39:26Z</i><i>CLOSE</i></div>
-  <div class="eyebrow" data-rev>entry 0015 — the claim</div>
+  <div class="gut"><b>0016</b><i id="t16">19:39:26Z</i><i>CLOSE</i></div>
+  <div class="eyebrow" data-rev>entry 0016 — the claim</div>
   <div class="close">
     <div class="closeline" data-rev>A safety loop on QNX 8.0 that keeps its deadline while everything around it dies.</div>
     <div class="cnum">
@@ -693,8 +749,8 @@ pre.code .cm{color:#3F424A}
 </section>
 
 <section id="who">
-  <div class="gut"><b>0016</b><i id="t16">19:39:26Z</i><i>ENTRY</i></div>
-  <div class="eyebrow" data-rev>entry 0016 — entry</div>
+  <div class="gut"><b>0017</b><i id="t17">19:39:26Z</i><i>ENTRY</i></div>
+  <div class="eyebrow" data-rev>entry 0017 — entry</div>
   <h2 data-rev>Built for the QNX Global Hackathon, on a guest that fits on a laptop.</h2>
   <div class="who" data-rev>
     <div><div class="k">built by</div><div class="v"><b>Swayams Mohanty</b><br>Odisha University of Technology and Research, Bhubaneswar</div></div>
@@ -769,7 +825,7 @@ async function boot(){
   S.feat=worst; const lat=worst.latency_ms;
   $('t1').textContent=R.generated.slice(11,19);
   $('t2').textContent=$('t1').textContent; $('t3').textContent=$('t1').textContent;
-  $('t4').textContent=$('t1').textContent; $('t5').textContent=$('t1').textContent; $('t6').textContent=$('t1').textContent; $('t7').textContent=$('t1').textContent; $('t8').textContent=$('t1').textContent; $('t9').textContent=$('t1').textContent; $('t10').textContent=$('t1').textContent; $('t11').textContent=$('t1').textContent; $('t12').textContent=$('t1').textContent; $('t13').textContent=$('t1').textContent; $('t14').textContent=$('t1').textContent; $('t15').textContent=$('t1').textContent; $('t16').textContent=$('t1').textContent;
+  $('t4').textContent=$('t1').textContent; $('t5').textContent=$('t1').textContent; $('t6').textContent=$('t1').textContent; $('t7').textContent=$('t1').textContent; $('t8').textContent=$('t1').textContent; $('t9').textContent=$('t1').textContent; $('t10').textContent=$('t1').textContent; $('t11').textContent=$('t1').textContent; $('t12').textContent=$('t1').textContent; $('t13').textContent=$('t1').textContent; $('t14').textContent=$('t1').textContent; $('t15').textContent=$('t1').textContent; $('t16').textContent=$('t1').textContent; $('t17').textContent=$('t1').textContent;
   $('dl').textContent=dl+' ms'; $('dl2').textContent=dl+' ms deadline';
   $('nn').textContent=sup.length+' supervised stops';
   $('sub').textContent='run '+R.run_id+' · '+worst.cfg+' · fault '+worst.fault+' · reason '+worst.reason_name+' · zero at '+fmt(lat)+' ms of a '+dl+' ms deadline.';
