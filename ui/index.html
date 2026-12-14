@@ -132,7 +132,7 @@ tr.miss td.hi{color:var(--mid)}
 </header>
 
 <section>
-  <div class="gut"><b>0002</b><i>19:39:26Z</i><i>STOP</i></div>
+  <div class="gut"><b>0002</b><i id="t2">19:39:26Z</i><i>STOP</i></div>
   <div class="eyebrow">entry 0002 — stop</div>
   <h2>The stop is not a request. It is the last thing the loop does.</h2>
   <p class="sub" id="sub"></p>
@@ -155,7 +155,7 @@ tr.miss td.hi{color:var(--mid)}
 </section>
 
 <section>
-  <div class="gut"><b>0003</b><i>19:39:26Z</i><i>RECORD</i></div>
+  <div class="gut"><b>0003</b><i id="t3">19:39:26Z</i><i>RECORD</i></div>
   <div class="eyebrow">entry 0003 — record</div>
   <h2 id="mhead"></h2>
   <p class="sub" id="msub"></p>
@@ -188,6 +188,7 @@ async function boot(){
   const worst=sup.reduce((a,b)=>b.latency_ms>a.latency_ms?b:a);
   S.feat=worst; const lat=worst.latency_ms;
   $('t1').textContent=R.generated.slice(11,19);
+  $('t2').textContent=$('t1').textContent; $('t3').textContent=$('t1').textContent;
   $('dl').textContent=dl+' ms'; $('dl2').textContent=dl+' ms deadline';
   $('nn').textContent=sup.length+' supervised stops';
   $('sub').textContent='run '+R.run_id+' · '+worst.cfg+' · fault '+worst.fault+' · reason '+worst.reason_name+' · zero at '+fmt(lat)+' ms of a '+dl+' ms deadline.';
