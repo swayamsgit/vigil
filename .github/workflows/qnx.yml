@@ -318,6 +318,7 @@ jobs:
       # the gate on the deadline is the thing this workflow is for, and a
       # site that will not publish must not disguise a stop that did not land.
       - name: Assemble the replay site
+        id: assemble
         # Assemble on every main run, and let the upload step decide: a build
         # that produced a ledger and a recording publishes both, a build that
         # did not publishes nothing. Gating this on success() looked tidier
@@ -337,10 +338,16 @@ jobs:
           python3 scripts/runs.py "$RUNNER_TEMP/serial.log" site/runs.json || \
             echo "no ledger this run; the page will fall back to the recording"
           # If this build produced neither, there is nothing worth publishing
-          # and a half-page would be worse than yesterday's.
-          if [ ! -s site/runs.json ] && [ ! -s site/capture.json ]; then
-            echo "no ledger and no recording: publishing nothing this run"
-            rm -rf site && mkdir -p site && : > site/index.html
+          # and yesterday's page should stay exactly where it is. This used to
+          # deploy an empty index.html, which replaced a working page with a
+          # blank one: a failed build took the site down. Now the upload and
+          # deploy steps are skipped and the live page is left alone.
+          if [ -s site/runs.json ] || [ -s site/capture.json ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            rm -rf site
+            echo "no ledger and no recording: nothing to publish, the live page stays as it is"
           fi
           echo "assembled: $(ls -la site | tail -n +2 | tr '\n' ' ')"
           if [ -s site/runs.json ]; then
@@ -356,14 +363,15 @@ jobs:
           fi
 
       - name: Upload the replay site
-        # A page with no ledger and no recording is not a page.
-        if: always() && github.ref == 'refs/heads/main'
+        # A page with no ledger and no recording is not a page, and publishing
+        # one would blank the live site.
+        if: always() && github.ref == 'refs/heads/main' && steps.assemble.outputs.publish == 'true'
         continue-on-error: true
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
       - name: Publish the replay site
-        if: always() && github.ref == 'refs/heads/main'
+        if: always() && github.ref == 'refs/heads/main' && steps.assemble.outputs.publish == 'true'
         continue-on-error: true
         uses: actions/deploy-pages@v4

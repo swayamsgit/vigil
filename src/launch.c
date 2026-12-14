@@ -244,8 +244,11 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
      * response to a real process death while the CPU is already gone. */
     kill_ns = vg_now_ns();
     kill(k->vision, SIGKILL);
-    waitpid(k->vision, NULL, 0);
-    k->vision = -1;
+    /* Reap it after the window closes, not here. A killed planner is not
+     * scheduled while the load holds the CPU, so waitpid() blocks until the
+     * load itself ends: every measured window came out at 12.1 s for a
+     * 6.4 s window, with ticks_expected doubled to match. The window is a
+     * clock. How long a corpse takes to be collected is not part of it. */
 
     /* Outlast the window on an absolute deadline. usleep() is not a clock:
      * the first attempt at this waited on a six-second usleep and came back
@@ -271,6 +274,20 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
         }
     }
     hog_end = vg_now_ns();
+
+    /* Collect the killed planner now that the window is closed and the CPU
+     * is back. WNOHANG, bounded: a process still being torn down must not
+     * hold the run open or move the timestamp above. */
+    if (k->vision > 0) {
+        for (int i = 0; i < 200; i++) {
+            pid_t r = waitpid(k->vision, NULL, WNOHANG);
+            if (r == k->vision)
+                break;
+            struct timespec reap = { 0, 5000000 };
+            nanosleep(&reap, NULL);
+        }
+        k->vision = -1;
+    }
 
     if (saved_stdout >= 0) {
         dup2(saved_stdout, 1);
