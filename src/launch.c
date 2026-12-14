@@ -27,6 +27,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <math.h>
 #include <sys/wait.h>
 #include <sched.h>
 #include <pthread.h>
@@ -150,6 +151,8 @@ static double   harsh_fault_to_zero = -1.0, harsh_first_latency = -1.0;
 static int      harsh_first_reason = VG_STOP_NONE;
 static double   harsh_end_velocity = -1.0;
 static int      harsh_load_took_cpu;
+static int      harsh_was_moving;
+static double   harsh_start_velocity = -1.0;
 static double   harsh_kill_to_zero = -1.0;
 static int      harsh_ok;
 
@@ -177,9 +180,24 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
     if (saved_stdout >= 0 && devnull >= 0)
         dup2(devnull, 1);
 
+    /* Start the load while the machine is actually moving. A stop measured
+     * from 0.06 m/s says almost nothing; the claim is that a machine in
+     * motion is brought to rest, so the run waits for motion first and says
+     * so if it never comes. */
+    {
+        int waited = 0;
+        while (tel && fabs(tel->applied_velocity) < 0.5 && waited < 6000) {
+            struct timespec ts = { 0, 10000000 };
+            nanosleep(&ts, NULL);
+            waited += 10;
+        }
+        harsh_start_velocity = tel ? tel->applied_velocity : 0.0;
+        harsh_was_moving = (fabs(harsh_start_velocity) >= 0.5);
+        if (tel)
+            tel->hog_start_ns = vg_now_ns();
+    }
+
     hog_start = vg_now_ns();
-    if (tel)
-        tel->hog_start_ns = hog_start;
     k->loadgen = start("./loadgen", load_argv, hog_env);
 
     /* Wait until the threads are spinning, not merely created: a hog that
@@ -236,12 +254,20 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
         uint64_t want = hog_start + (uint64_t)(VG_HARSH_WINDOW_MS + 400) * 1000000ull;
         for (;;) {
             uint64_t now = vg_now_ns();
+            uint64_t left;
             struct timespec ts;
             if (now >= want)
                 break;
-            ts.tv_sec  = (time_t)(want / 1000000000ull);
-            ts.tv_nsec = (long)(want % 1000000000ull);
-            clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+            left = want - now;
+            if (left > 20000000ull)
+                left = 20000000ull;
+            ts.tv_sec  = 0;
+            ts.tv_nsec = (long)left;
+            /* Short relative sleeps against a deadline that is checked here.
+             * The absolute form of this call came back at twice the interval
+             * it was asked for, which turned a six-second window into a
+             * twelve-second one and doubled every tick count with it. */
+            nanosleep(&ts, NULL);
         }
     }
     hog_end = vg_now_ns();
@@ -290,6 +316,8 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
     printf("launch: the window is closed; what happened inside it:\n");
     printf("launch:   %d threads at priority 55 for %u ms, never yielding\n",
            threads, harsh_window_ms);
+    printf("launch:   the machine was doing %.2f m/s when the load started\n",
+           harsh_start_velocity);
     printf("launch:   the planner was killed once the hog was up\n");
     printf("launch:   safety loop ran %u ticks of %u expected (%.0f%%)\n",
            harsh_ticks, harsh_expected,
@@ -317,6 +345,7 @@ static void run_harsh(vg_telemetry_t *tel, kids_t *k, int threads,
      * something else, the actuator was at zero when the window closed, and
      * the loop kept at least 95% of its clock while it was starved. */
     harsh_ok = harsh_load_took_cpu
+            && harsh_was_moving
             && (harsh_stops_in_window >= 1)
             && (harsh_first_reason == VG_STOP_VISION_DIED
                 || harsh_first_reason == VG_STOP_HEARTBEAT_LOST)
@@ -611,6 +640,7 @@ verdict:
         printf("load to zero          %.2f ms (stamped inside the window)\n", harsh_fault_to_zero);
         printf("actuator at close     %.2f m/s\n", harsh_end_velocity);
         printf("load took the CPU     %s\n", harsh_load_took_cpu ? "yes" : "NO");
+        printf("machine in motion     %.2f m/s at the fault\n", harsh_start_velocity);
         printf("stop reason           %s\n", vg_stop_reason_name(harsh_first_reason));
         printf("decision to zero      %.2f ms\n", harsh_first_latency);
     }
