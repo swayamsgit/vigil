@@ -236,6 +236,20 @@ async function boot(){
   $('w1').textContent=fmt(lat); $('w2').textContent=dl;
 
   render(RED?1e6:0);
+  /* The clock. Without it the page renders the frame at t=0 and stays there:
+     the wordmark never opens, the number reads 0.00 ms and the header says
+     ARMED, while the line underneath says what the worst stop was. The
+     timeline is 2.4 s to the stop, then four seconds of stillness, then it
+     rests on the stopped frame. Reduced motion gets the last frame, once. */
+  if(RED) return;
+  let t0=null;
+  const tick=now=>{
+    if(t0===null) t0=now;
+    const t=(now-t0)/1000;
+    render(t);
+    if(t<TF+4) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
 }
 
 const TF=2.4, LAG=0.18, PUSH=0.055;
