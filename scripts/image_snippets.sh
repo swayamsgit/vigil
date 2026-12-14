@@ -17,10 +17,12 @@ SNIP="$VMDIR/local/snippets"
 mkdir -p "$SNIP"
 
 : > "$SNIP/system_files.custom"
-for prog in plant supervisor watchdog vision loadgen telemetry uiserver launch; do
+for prog in plant supervisor watchdog vision loadgen telemetry uiserver launch vigilctl; do
     printf '[uid=0 gid=0 perms=0755] /vigil/%s=%s/%s\n' "$prog" "$REPO" "$prog" >> "$SNIP/system_files.custom"
 done
-printf '[uid=0 gid=0 perms=0644] /vigil/ui/index.html=%s/ui/index.html\n' "$REPO" >> "$SNIP/system_files.custom"
+for f in index.html live.html still.png; do
+    [ -f "$REPO/ui/$f" ] && printf '[uid=0 gid=0 perms=0644] /vigil/ui/%s=%s/ui/%s\n' "$f" "$REPO" "$f" >> "$SNIP/system_files.custom"
+done
 
 cat > "$SNIP/post_start.custom" <<'EOS'
 echo "=== VIGIL: what landed in the image ==="

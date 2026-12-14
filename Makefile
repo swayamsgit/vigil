@@ -10,7 +10,7 @@ CC      = qcc -Vgcc_ntox86_64
 CFLAGS  ?= -O2 -g -Wall -Wextra -std=gnu11 -Iinclude
 LDLIBS  ?= -lsocket -lm
 
-PROGS := plant supervisor watchdog vision loadgen telemetry uiserver launch
+PROGS := plant supervisor watchdog vision loadgen telemetry uiserver launch vigilctl
 
 all: $(PROGS)
 

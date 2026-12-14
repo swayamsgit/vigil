@@ -44,6 +44,7 @@ static uint64_t vision_hb_ns;
 static uint32_t hb_count;
 static uint64_t hb_window_ns;
 static int      stopped_for = VG_STOP_NONE;
+static int      last_stop_reason = VG_STOP_NONE;
 static uint32_t generation;
 
 /* Set by the launcher for the starvation run. A write to the console while
@@ -51,6 +52,9 @@ static uint32_t generation;
  * closes, and a safety loop that parks on a console is a safety loop that
  * stopped. The ledger comes from the actuator instead. */
 static int no_console;
+
+static int32_t  operator_scoid = -1;   /* the one connection that may re-arm */
+static uint32_t arms, refused_arms;
 
 static uint32_t proposals, allowed, denied;
 static uint32_t loop_ticks, loop_overruns, deadline_misses, stops;
@@ -126,6 +130,9 @@ static void publish(int32_t last_rule)
     tel->vision_state = (uint32_t)vision_state;
     tel->last_stop_latency_ms  = stop_last_ms;
     tel->worst_stop_latency_ms = stop_worst_ms;
+    tel->arms         = arms;
+    tel->refused_arms = refused_arms;
+    tel->last_arm_scoid = operator_scoid;
     tel->latches      = latches;
     tel->disconnects  = disconnects;
     tel->registrations = session_seq;
@@ -184,6 +191,7 @@ static void latch_stop(int reason, const char *text, uint64_t trigger_ns)
 
     stops++;
     stopped_for = reason;
+    last_stop_reason = reason;
     /* No console I/O here. A safety loop that blocks writing to a console
      * the CPU hog is starving is a safety loop that stops. The event goes
      * into the telemetry ring; whoever can afford to print it does. */
@@ -242,6 +250,13 @@ static int register_client(uint32_t role, uint32_t magic, int32_t scoid, uint32_
         fflush(stdout);
         return EOK;
     }
+    if (role == VG_ROLE_OPERATOR) {
+        operator_scoid = scoid;
+        *session_out = ++session_seq;
+        printf("supervisor: operator registered on scoid %d\n", scoid);
+        fflush(stdout);
+        return EOK;
+    }
     *session_out = ++session_seq;
     return EOK;
 }
@@ -252,6 +267,10 @@ typedef union {
     vg_register_t   reg;
     vg_proposal_t   prop;
     vg_heartbeat_t  hb;
+    /* The largest message the loop can receive. If this is not in the
+     * union, MsgReceive is handed a buffer smaller than an arm request and
+     * the reason the operator typed is silently truncated. */
+    vg_arm_t        arm;
 } vg_msg_t;
 
 int main(int argc, char **argv)
@@ -372,6 +391,107 @@ int main(int argc, char **argv)
                 vg_register_reply_t rep;
                 memset(&rep, 0, sizeof(rep));
                 rep.status = register_client(msg.reg.role, msg.reg.magic, info.scoid, &rep.session);
+                MsgReply(rcvid, 0, &rep, sizeof(rep));
+                break;
+            }
+            case VG_MSG_ARM: {
+                /* A stop latches, and only an operator clears it. What the
+                 * operator says about the fault is not evidence: the loop
+                 * looks for itself, and refuses while the planner is gone
+                 * or silent. A machine that can be re-armed by a message
+                 * without the fault being gone is a machine that will be. */
+                vg_status_reply_t rep;
+                int32_t why = VG_ARM_OK;
+                uint64_t limit = (uint64_t)(VG_HEARTBEAT_MS * VG_HEARTBEAT_MISS) * 1000000ull;
+
+                memset(&rep, 0, sizeof(rep));
+                if (info.scoid != operator_scoid) {
+                    why = VG_ARM_NOT_OPERATOR;
+                } else if (stopped_for == VG_STOP_NONE) {
+                    why = VG_ARM_ALREADY_ARMED;
+                } else if (vision_scoid < 0) {
+                    why = VG_ARM_NO_VISION;
+                } else if (now - vision_hb_ns > limit) {
+                    why = VG_ARM_VISION_SILENT;
+                }
+
+                if (why == VG_ARM_OK) {
+                    arms++;
+                    stopped_for = VG_STOP_NONE;
+                    /* Back to zero, not back to the speed it was doing when
+                     * it stopped: a re-arm puts the machine under command
+                     * again, it does not resume a motion. */
+                    last_velocity = 0.0;
+                    vision_hb_ns = now;
+                    if (tel) {
+                        vg_tel_begin(tel);
+                        vg_tel_event(tel, 5, VG_ARM_OK, 0.0, 0.0, "armed by operator");
+                        vg_tel_end(tel);
+                    }
+                    printf("ARM   operator scoid %d re-armed the machine after %s\n",
+                           (int)info.scoid, vg_stop_reason_name((int)last_stop_reason));
+                    fflush(stdout);
+                } else {
+                    refused_arms++;
+                    if (tel) {
+                        vg_tel_begin(tel);
+                        vg_tel_event(tel, 6, why, 0.0, 0.0, "arm refused");
+                        vg_tel_end(tel);
+                    }
+                    printf("ARM   refused for scoid %d: %s\n", (int)info.scoid,
+                           why == VG_ARM_NOT_OPERATOR ? "not the operator" :
+                           why == VG_ARM_ALREADY_ARMED ? "already armed" :
+                           why == VG_ARM_NO_VISION    ? "the planner is not connected" :
+                                                        "the planner is not heartbeating");
+                    fflush(stdout);
+                }
+                rep.accepted    = why;
+                rep.arms        = arms;
+                rep.stops       = stops;
+                rep.stopped_for = (int32_t)stopped_for;
+                rep.ticks       = loop_ticks;
+                rep.proposals   = proposals;
+                rep.denied      = denied;
+                rep.disconnects = disconnects;
+                rep.vision_state = (int32_t)vision_state;
+                rep.hb_age_ms   = vision_hb_ns ? (double)(now - vision_hb_ns) / 1e6 : -1.0;
+                rep.last_stop_ms  = stop_last_ms;
+                rep.worst_stop_ms = stop_worst_ms;
+                rep.uptime_s    = (double)(now - started_ns) / 1e9;
+                MsgReply(rcvid, 0, &rep, sizeof(rep));
+                publish(VG_RULE_OK);
+                break;
+            }
+            case VG_MSG_STATUS: {
+                vg_status_reply_t rep;
+                memset(&rep, 0, sizeof(rep));
+                rep.accepted     = VG_ARM_OK;
+                rep.arms         = arms;
+                rep.stops        = stops;
+                rep.stopped_for  = (int32_t)stopped_for;
+                rep.ticks        = loop_ticks;
+                rep.proposals    = proposals;
+                rep.denied       = denied;
+                rep.disconnects  = disconnects;
+                rep.vision_state = (int32_t)vision_state;
+                rep.hb_age_ms    = vision_hb_ns ? (double)(now - vision_hb_ns) / 1e6 : -1.0;
+                rep.last_stop_ms  = stop_last_ms;
+                rep.worst_stop_ms = stop_worst_ms;
+                rep.uptime_s     = (double)(now - started_ns) / 1e9;
+                MsgReply(rcvid, 0, &rep, sizeof(rep));
+                break;
+            }
+            case VG_MSG_STOP: {
+                /* An operator stop is accepted from anyone: the person who
+                 * sees something wrong should not have to be on a list
+                 * before the machine will stop. */
+                vg_status_reply_t rep;
+                memset(&rep, 0, sizeof(rep));
+                if (stopped_for == VG_STOP_NONE)
+                    latch_stop(VG_STOP_OPERATOR, "operator stop", now);
+                rep.accepted     = VG_ARM_OK;
+                rep.stopped_for  = (int32_t)stopped_for;
+                rep.stops        = stops;
                 MsgReply(rcvid, 0, &rep, sizeof(rep));
                 break;
             }

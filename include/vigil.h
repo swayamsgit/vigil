@@ -43,7 +43,8 @@ enum vg_role {
     VG_ROLE_NONE       = 0,
     VG_ROLE_VISION     = 1,
     VG_ROLE_WATCHDOG   = 2,
-    VG_ROLE_SUPERVISOR = 3
+    VG_ROLE_SUPERVISOR = 3,
+    VG_ROLE_OPERATOR   = 4   /* the one role that may re-arm a stopped machine */
 };
 
 /* ---- stop reasons ------------------------------------------------- */
@@ -73,11 +74,24 @@ enum vg_rule {
 
 const char *vg_rule_name(int r);
 
-/* ---- messages, supervisor <-> vision / watchdog ------------------- */
+/* ---- messages, supervisor <-> vision / watchdog / operator -------- */
 enum {
     VG_MSG_REGISTER  = 1,
     VG_MSG_PROPOSAL  = 2,
-    VG_MSG_HEARTBEAT = 3
+    VG_MSG_HEARTBEAT = 3,
+    VG_MSG_ARM       = 4,   /* operator: clear a latch, once the fault is gone */
+    VG_MSG_STATUS    = 5,   /* anyone: what the loop thinks right now          */
+    VG_MSG_STOP      = 6    /* operator: stop the machine now                  */
+};
+
+/* Why an arm was refused. The loop checks the fault itself; a caller saying
+ * it has been cleared is not evidence that it has. */
+enum vg_arm_result {
+    VG_ARM_OK = 0,
+    VG_ARM_NOT_OPERATOR,
+    VG_ARM_ALREADY_ARMED,
+    VG_ARM_NO_VISION,
+    VG_ARM_VISION_SILENT
 };
 
 typedef struct {
@@ -113,6 +127,30 @@ typedef struct {
     int32_t  rule;
     double   applied;
 } vg_proposal_reply_t;
+
+typedef struct {
+    uint16_t type;
+    uint16_t pad;
+    uint32_t magic;
+    uint32_t session;
+    char     why[64];        /* who is asking and why, for the audit  */
+} vg_arm_t;
+
+typedef struct {
+    int32_t  accepted;       /* vg_arm_result                         */
+    uint32_t arms;           /* how many times this machine has been re-armed */
+    uint32_t stops;
+    int32_t  stopped_for;    /* vg_stop_reason, or VG_STOP_NONE       */
+    uint32_t ticks;
+    uint32_t proposals;
+    uint32_t denied;
+    uint32_t disconnects;
+    int32_t  vision_state;
+    double   hb_age_ms;
+    double   last_stop_ms;
+    double   worst_stop_ms;
+    double   uptime_s;
+} vg_status_reply_t;
 
 /* ---- devctl interface on the plant -------------------------------- */
 typedef struct {
@@ -230,6 +268,12 @@ typedef struct {
     double   last_stop_latency_ms;
     double   worst_stop_latency_ms;
     double   stop_detect_ms;   /* fault -> the loop decided to stop      */
+
+    /* the operator's hand on the machine: a latch is not a restart, and a
+     * restart is not silent */
+    uint32_t arms;
+    uint32_t refused_arms;
+    int32_t  last_arm_scoid;
 
     /* how the stop was reached: every path is counted, not assumed */
     uint32_t latches;
