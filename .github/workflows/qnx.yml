@@ -343,6 +343,17 @@ jobs:
           # The ledger the interface plots: every run, every stop, the spread.
           python3 scripts/runs.py "$RUNNER_TEMP/serial.log" site/runs.json || \
             echo "no ledger this run; the page will fall back to the recording"
+          # The markup carries a snapshot of the build it was written on - the
+          # footer's run id and build, and the two cards beside it. A browser
+          # overwrites those from runs.json at load, but a cache holding
+          # yesterday's bytes and a reader without the script do not. So stamp
+          # them from THIS build's ledger and then hold the page to it: a page
+          # that dates itself to another build next to this ledger is worse
+          # than no page, and a disagreement stops the publish here rather
+          # than shipping it.
+          if [ -s site/runs.json ]; then
+            python3 scripts/page_gate.py site/index.html site/runs.json
+          fi
           # If this build produced neither, there is nothing worth publishing
           # and yesterday's page should stay exactly where it is. This used to
           # deploy an empty index.html, which replaced a working page with a
@@ -381,3 +392,14 @@ jobs:
         if: always() && github.ref == 'refs/heads/main' && steps.assemble.outputs.publish == 'true'
         continue-on-error: true
         uses: actions/deploy-pages@v4
+
+      - name: Verify the live page dates itself to this build
+        # The served bytes, not the repo. This is what catches a deploy that
+        # published an older artefact, a deployment that lost a race, or an
+        # edge still handing out yesterday's page: the footer on the live URL
+        # and the ledger served beside it both have to name this build.
+        # Retries inside the script, because Pages takes a minute to settle.
+        if: always() && github.ref == 'refs/heads/main' && steps.assemble.outputs.publish == 'true'
+        run: |
+          python3 scripts/verify_live.py --base https://swayamsgit.github.io/vigil/ \
+            --ledger site/runs.json
