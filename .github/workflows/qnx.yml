@@ -235,10 +235,26 @@ jobs:
             >/dev/null 2>&1 &
           C2=$!
           sleep 6
-          ffmpeg -y -loglevel error -f x11grab -framerate 20 -video_size 1600x900 -i :99 \
+          ffmpeg -y -loglevel warning -f x11grab -framerate 20 -video_size 1600x900 -i :99 \
             -t 430 -c:v libx264 -preset veryfast -crf 26 -pix_fmt yuv420p \
-            "$GITHUB_WORKSPACE/ui/demo-raw.mp4" >/dev/null 2>&1 &
+            "$GITHUB_WORKSPACE/ui/demo-raw.mp4" > "$RUNNER_TEMP/ffmpeg.log" 2>&1 &
           VPID=$!
+          {
+            echo "### recording"
+            echo ""
+            echo '```'
+            echo "chrome: $(command -v google-chrome || echo missing)"
+            echo "ffmpeg: $(command -v ffmpeg || echo missing)"
+            echo "xvfb:   $(command -v Xvfb || echo missing)"
+            echo "proxy:  $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/beat.html)"
+            echo "guest:  $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/telemetry.json)"
+            echo "console:$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/console.txt)"
+            sleep 4
+            ffmpeg -y -loglevel error -f x11grab -video_size 1600x900 -i :99 -frames:v 1 \
+              "$RUNNER_TEMP/probe.png" >/dev/null 2>&1 || true
+            echo "probe png: $(stat -c %s "$RUNNER_TEMP/probe.png" 2>/dev/null || echo none) bytes"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
           echo "recording the guest's interface and console to ui/demo-raw.mp4"
 
           if curl -fsSL -o "$RUNNER_TEMP/cloudflared" \
@@ -280,7 +296,16 @@ jobs:
           kill "$VPID" 2>/dev/null || true
           sleep 3
           kill "$C1" "$C2" "$LPID" "$XPID" 2>/dev/null || true
-          ls -l "$GITHUB_WORKSPACE/ui/demo-raw.mp4" || echo "no footage this run"
+          {
+            echo "### footage"
+            echo ""
+            echo '```'
+            ls -l "$GITHUB_WORKSPACE/ui/demo-raw.mp4" 2>&1 || echo "no file"
+            ffprobe -v error -show_entries format=duration,size -of default=nw=1 \
+              "$GITHUB_WORKSPACE/ui/demo-raw.mp4" 2>&1 | head -5
+            tail -6 "$RUNNER_TEMP/ffmpeg.log" 2>&1 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
           kill "$RECORDER" 2>/dev/null || true
           [ -f "$RUNNER_TEMP/tunnel.pid" ] && kill "$(cat "$RUNNER_TEMP/tunnel.pid")" 2>/dev/null || true
           kill "$(cat "$RUNNER_TEMP/qemu.pid")" 2>/dev/null || true
