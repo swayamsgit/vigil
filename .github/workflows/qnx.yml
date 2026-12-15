@@ -214,10 +214,24 @@ jobs:
           # console beside it. Both panes read the running guest: the page
           # through /telemetry.json, the console through the log qemu is
           # writing. Nothing on that screen is drawn after the fact.
-          sudo apt-get install -y -qq xvfb >/dev/null 2>&1 || true
-          Xvfb :99 -screen 0 1600x900x24 >/dev/null 2>&1 &
+          rm -f "$GITHUB_WORKSPACE/ui/recording.txt"
+          exec 9>>"$GITHUB_WORKSPACE/ui/recording.txt"
+          say() { echo "$@" >&9; }
+          say "chrome=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || echo none)"
+          say "ffmpeg=$(command -v ffmpeg || echo none)"
+          say "xvfb=$(command -v Xvfb || echo none)"
+          sudo apt-get install -y -qq xvfb >>"$GITHUB_WORKSPACE/ui/recording.txt" 2>&1 || \
+            { sudo apt-get update -qq >>"$GITHUB_WORKSPACE/ui/recording.txt" 2>&1; \
+              sudo apt-get install -y xvfb >>"$GITHUB_WORKSPACE/ui/recording.txt" 2>&1; }
+          say "xvfb after install=$(command -v Xvfb || echo none)"
+          Xvfb :99 -screen 0 1600x900x24 > "$RUNNER_TEMP/xvfb.log" 2>&1 &
           XPID=$!
           export DISPLAY=:99
+          for i in $(seq 1 20); do
+            if DISPLAY=:99 xdpyinfo >/dev/null 2>&1; then say "display up after ${i}s"; break; fi
+            sleep 1
+          done
+          DISPLAY=:99 xdpyinfo 2>&1 | head -3 >> "$GITHUB_WORKSPACE/ui/recording.txt" || say "no display"
           mkdir -p "$RUNNER_TEMP/rec"
           cp "$GITHUB_WORKSPACE/ui/beat.html" "$RUNNER_TEMP/rec/" 2>/dev/null || true
           echo 'PCFkb2N0eXBlIGh0bWw+PG1ldGEgY2hhcnNldD11dGYtOD48Ym9keSBzdHlsZT0ibWFyZ2luOjA7YmFja2dyb3VuZDojMDAwO2NvbG9yOiNkOWQ5ZDk7Zm9udDoxM3B4LzEuNDUgdWktbW9ub3NwYWNlLE1lbmxvLG1vbm9zcGFjZSI+PHByZSBpZD1wIHN0eWxlPSJtYXJnaW46MDtwYWRkaW5nOjE0cHg7d2hpdGUtc3BhY2U6cHJlLXdyYXA7d29yZC1icmVhazpicmVhay1hbGwiPjwvcHJlPjxzY3JpcHQ+c2V0SW50ZXJ2YWwoZnVuY3Rpb24oKXtmZXRjaCgnL2NvbnNvbGUudHh0Jyx7Y2FjaGU6J25vLXN0b3JlJ30pLnRoZW4oZnVuY3Rpb24ocil7cmV0dXJuIHIudGV4dCgpfSkudGhlbihmdW5jdGlvbih0KXt2YXIgcD1kb2N1bWVudC5nZXRFbGVtZW50QnlJZCgncCcpO2lmKHAudGV4dENvbnRlbnQhPT10KXtwLnRleHRDb250ZW50PXQ7d2luZG93LnNjcm9sbFRvKDAsZG9jdW1lbnQuYm9keS5zY3JvbGxIZWlnaHQpfX0pLmNhdGNoKGZ1bmN0aW9uKCl7fSl9LDUwMCk7PC9zY3JpcHQ+' | base64 -d > "$RUNNER_TEMP/rec/console.html"
@@ -226,13 +240,16 @@ jobs:
             python3 "$RUNNER_TEMP/live.py" >/dev/null 2>&1 &
           LPID=$!
           sleep 2
-          google-chrome --no-sandbox --user-data-dir="$RUNNER_TEMP/c1" \
+          CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)
+          "$CHROME" --no-sandbox --disable-gpu --disable-dev-shm-usage \
+            --user-data-dir="$RUNNER_TEMP/c1" \
             --window-position=0,0 --window-size=900,880 --app=http://127.0.0.1:18081/beat.html \
-            >/dev/null 2>&1 &
+            > "$RUNNER_TEMP/chrome1.log" 2>&1 &
           C1=$!
-          google-chrome --no-sandbox --user-data-dir="$RUNNER_TEMP/c2" \
+          "$CHROME" --no-sandbox --disable-gpu --disable-dev-shm-usage \
+            --user-data-dir="$RUNNER_TEMP/c2" \
             --window-position=900,0 --window-size=700,880 --app=http://127.0.0.1:18081/console.html \
-            >/dev/null 2>&1 &
+            > "$RUNNER_TEMP/chrome2.log" 2>&1 &
           C2=$!
           sleep 6
           ffmpeg -y -loglevel warning -f x11grab -framerate 20 -video_size 1600x900 -i :99 \
@@ -255,6 +272,9 @@ jobs:
             echo "probe png: $(stat -c %s "$RUNNER_TEMP/probe.png" 2>/dev/null || echo none) bytes"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          say "probe png: $(stat -c %s "$RUNNER_TEMP/probe.png" 2>/dev/null || echo none) bytes"
+          say "chrome1: $(tail -3 "$RUNNER_TEMP/chrome1.log" 2>/dev/null)"
+          say "xvfb: $(tail -3 "$RUNNER_TEMP/xvfb.log" 2>/dev/null)"
           echo "recording the guest's interface and console to ui/demo-raw.mp4"
 
           if curl -fsSL -o "$RUNNER_TEMP/cloudflared" \
@@ -296,6 +316,9 @@ jobs:
           kill "$VPID" 2>/dev/null || true
           sleep 3
           kill "$C1" "$C2" "$LPID" "$XPID" 2>/dev/null || true
+          say "ffmpeg tail: $(tail -5 "$RUNNER_TEMP/ffmpeg.log" 2>/dev/null)"
+          say "mp4: $(stat -c %s "$GITHUB_WORKSPACE/ui/demo-raw.mp4" 2>/dev/null || echo none) bytes"
+          exec 9>&-
           {
             echo "### footage"
             echo ""
@@ -395,6 +418,7 @@ jobs:
           # the tree - the ledger for THIS build is generated below, and a
           # stale one must not be publishable by accident.
           cp -r ui/. site/
+          [ -s "$RUNNER_TEMP/serial.log" ] && cp "$RUNNER_TEMP/serial.log" site/serial.log || true
           rm -f site/runs.json site/index.source.html
           if [ -s ui/capture.json ]; then
             cp ui/capture.json site/capture.json
