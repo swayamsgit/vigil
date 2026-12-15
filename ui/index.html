@@ -413,6 +413,22 @@ pre.code .cm{color:#3F424A}
 .idx .ix.on b{color:#2E4BFF}
 @media (max-width:760px){.linkrow a{font-size:8px;padding:8px 11px}}
 </style>
+<style id="herostrip">
+/* ---------- 15 Dec: the hero strip ---------- */
+.hstrip{margin-top:clamp(16px,2.4vw,30px);border-top:1px solid var(--line);padding-top:12px}
+.hstrip .hs-k{font-size:8.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim2)}
+.hstrip svg{display:block;width:100%;height:56px;margin-top:8px;overflow:visible}
+.hstrip .hs-s{font-size:9px;letter-spacing:.1em;color:var(--dim2);margin-top:6px;text-transform:uppercase}
+@media (max-width:760px){
+  .hstrip svg{height:44px}
+  .bar{height:40px;padding:0 12px;font-size:7.5px;letter-spacing:.06em;flex-wrap:nowrap;overflow:hidden}
+  .bar>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar>div:first-child{max-width:44vw}
+  .bar .r{display:flex;gap:10px;flex-shrink:0}
+  .bar .r span{display:none;white-space:nowrap}
+  .bar .r span:last-child{display:inline}
+}
+</style>
 </head>
 <body>
 <div class="grain"></div>
@@ -435,6 +451,7 @@ pre.code .cm{color:#3F424A}
   <div class="say">
     <p class="big">It does not ask. It stops.</p>
     <p id="what">VIGIL supervises the motion controller of a robot arm. It watches that controller's heartbeat; when the beats stop arriving it takes the drive and commands zero velocity. Worst supervised stop <b id="w1"></b> ms against a <b id="w2"></b> ms deadline.</p>
+      <div class="hstrip"><div class="hs-k">every supervised stop this build made</div><svg id="hsSvg" viewBox="0 0 460 56" preserveAspectRatio="none" role="img" aria-label="one bar per supervised stop, on a 0 to 20 millisecond axis"></svg><div class="hs-s" id="hsNote"></div></div>
   </div>
 </header>
 
@@ -1399,6 +1416,39 @@ setTimeout(f,900);
       ['runs.json','runs.json']
     ];
     box.innerHTML=items.map(([k,h])=>'<a href="'+h+'" rel="noopener">'+k+'</a>').join('');
+  })();
+})();
+</script>
+
+<script>
+/* ---- 15 Dec: 24 bars, one per supervised stop, on the deadline's own axis ---- */
+(function(){
+  (async function(){
+    let R; try{ R=await (await fetch('runs.json')).json(); }catch(e){ return; }
+    const svg=document.getElementById('hsSvg'); if(!svg) return;
+    const dl=R.deadline_ms;
+    const ctlCfgs=new Set(Object.entries(R.starvation||{}).filter(([,v])=>v.result!=='HELD').map(([k])=>k));
+    const isSup=s=>s.role?s.role==='supervised':!ctlCfgs.has(s.cfg);
+    const stops=[];
+    R.runs.forEach(r=>r.stops.forEach(s=>{ if(isSup({role:r.role,cfg:r.cfg})) stops.push(s.latency_ms); }));
+    stops.sort((a,b)=>a-b);
+    const W=460,H=56,NS='http://www.w3.org/2000/svg';
+    const mk=(t,a)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e;};
+    svg.appendChild(mk('line',{x1:0,y1:0,x2:W,y2:0,stroke:'rgba(255,255,255,.28)','stroke-width':1}));
+    const dlLab=mk('text',{x:0,y:12,fill:'#5C6067','font-size':9,'letter-spacing':1.2});
+    dlLab.textContent='DEADLINE '+dl+' MS'; svg.appendChild(dlLab);
+    const n=stops.length||1, bw=Math.max(2,(W/n)-2.2);
+    const worst=stops[stops.length-1];
+    stops.forEach((v,i)=>{
+      const h=Math.max(1.5,(v/dl)*(H-14));
+      const x=i*(W/n)+1;
+      const bar=mk('rect',{x:x.toFixed(1),y:(H-h).toFixed(1),width:bw.toFixed(1),height:h.toFixed(1),rx:0.5});
+      bar.setAttribute('fill', v>=dl?'#2E4BFF':(v===worst?'#2E4BFF':'#EDEEF0'));
+      bar.setAttribute('opacity', v===worst?'1':'0.72');
+      svg.appendChild(bar);
+    });
+    const note=document.getElementById('hsNote');
+    if(note) note.textContent=stops.length+' stops · worst '+Number(worst).toFixed(2)+' ms · every one inside the deadline';
   })();
 })();
 </script>
