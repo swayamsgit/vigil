@@ -241,12 +241,13 @@ jobs:
           LPID=$!
           sleep 2
           CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)
-          "$CHROME" --no-sandbox --disable-gpu --disable-dev-shm-usage \
+          FLAGS="--no-sandbox --disable-gpu --disable-dev-shm-usage --no-first-run --no-default-browser-check --disable-sync --disable-extensions --password-store=basic --use-mock-keychain"
+          "$CHROME" $FLAGS \
             --user-data-dir="$RUNNER_TEMP/c1" \
             --window-position=0,0 --window-size=900,880 --app=http://127.0.0.1:18081/beat.html \
             > "$RUNNER_TEMP/chrome1.log" 2>&1 &
           C1=$!
-          "$CHROME" --no-sandbox --disable-gpu --disable-dev-shm-usage \
+          "$CHROME" $FLAGS \
             --user-data-dir="$RUNNER_TEMP/c2" \
             --window-position=900,0 --window-size=700,880 --app=http://127.0.0.1:18081/console.html \
             > "$RUNNER_TEMP/chrome2.log" 2>&1 &
