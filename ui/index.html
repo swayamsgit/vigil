@@ -403,6 +403,16 @@ pre.code .cm{color:#3F424A}
   #tbl{min-width:0}
   #tbl td,#tbl th{padding-right:8px}}
 </style>
+<style id="linkcss">
+/* ---------- 15 Dec: the links, the index in step ---------- */
+.linkrow{display:flex!important;flex-wrap:wrap;gap:10px;margin-top:26px}
+.linkrow a{border:1px solid var(--line);padding:9px 13px;font-size:9px;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--mid);text-decoration:none;transition:color .12s,border-color .12s}
+.linkrow a:hover,.linkrow a:focus-visible{color:var(--ink);border-color:var(--ink);outline:none}
+.idx .ix.on{color:var(--ink)}
+.idx .ix.on b{color:#2E4BFF}
+@media (max-width:760px){.linkrow a{font-size:8px;padding:8px 11px}}
+</style>
 </head>
 <body>
 <div class="grain"></div>
@@ -843,6 +853,7 @@ pre.code .cm{color:#3F424A}
       <div class="n" data-rev><div class="v"><span id="c4">1,271</span><u>ticks</u></div><div class="k" id="c4k">loop wakes in 12.06 s of a load that never yields</div></div>
     </div>
     <div class="cfoot" data-rev id="cfoot">one guest · one boot · run 49329124646 · build 900cde8 · ledger ui/runs.json</div>
+<div class="linkrow" id="links"></div>
   </div>
 </section>
 
@@ -1358,6 +1369,36 @@ setTimeout(f,900);
       });
       if(prs[1]) show(prs[1]);
     }
+  })();
+})();
+</script>
+
+<script>
+/* ---- 15 Dec: the things a judge wants to open, and the index in step ---- */
+(function(){
+  const idx=[...document.querySelectorAll('.idx .ix')];
+  const secs=[...document.querySelectorAll('section[id]')];
+  if(idx.length&&secs.length){
+    const io=new IntersectionObserver(es=>{
+      const vis=es.filter(e=>e.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top);
+      if(!vis.length) return;
+      const id='#'+vis[0].target.id;
+      idx.forEach(a=>a.classList.toggle('on',a.getAttribute('href')===id));
+    },{rootMargin:'-12% 0px -78% 0px'});
+    secs.forEach(el=>io.observe(el));
+  }
+  (async function(){
+    let R; try{ R=await (await fetch('runs.json')).json(); }catch(e){ return; }
+    const box=document.getElementById('links');
+    if(!box) return;
+    const run=String(R.run_id||'');
+    const items=[
+      ['source','https://github.com/swayamsgit/vigil'],
+      ['this run', run?'https://github.com/swayamsgit/vigil/actions/runs/'+run:'https://github.com/swayamsgit/vigil/actions'],
+      ['the workflow','https://github.com/swayamsgit/vigil/blob/main/.github/workflows/qnx.yml'],
+      ['runs.json','runs.json']
+    ];
+    box.innerHTML=items.map(([k,h])=>'<a href="'+h+'" rel="noopener">'+k+'</a>').join('');
   })();
 })();
 </script>
