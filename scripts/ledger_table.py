@@ -47,7 +47,7 @@ def main():
 
     block = "\n".join(rows)
     block += ("\n\nBuild `%s`, run `%s`: %d runs of the guest, %d stops at the "
-              "actuator, every one of them inside the 20 ms deadline. The same "
+              "actuator, every one of them inside the 20 ms deadline. The never-yielding runs are counted separately, in the section above. The same "
               "numbers are published as `runs.json` next to the interface.\n"
               % (doc.get("sha", "")[:7], doc.get("run_id", ""), s["runs"], s["stops"]))
 

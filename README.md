@@ -14,12 +14,14 @@ QNX 8.0 discontinued the adaptive partitioning scheduler, so the guarantee
 comes from the fixed-priority scheduler itself: a thread at a higher priority
 runs whenever it is ready, and nothing below it can take the CPU away.
 
-The control run takes that priority gap away and keeps every fault. On this
-guest it still holds the deadline, and the numbers do not separate the two
-conditions. That is measured, not assumed, and it is written down below rather
-than hidden. The gap is what would keep the loop running under a load that
-never yielded, but a load that never yielded would also take the serial console
-and the interface feed with it, so this entry cannot show that case.
+The control run takes that priority gap away and keeps every fault. Under the
+polite load the two conditions are hard to tell apart: the control loop still
+meets the deadline. Under a load that never yields they separate completely.
+With the gap, the loop woke 1,304 times where 1,240 were due and its worst stop
+was 11.91 ms of 20. Without it, the same load left the loop 71 wakes out of
+1,209, and the stop decision came 11.9 seconds after the fault. That is the
+case the priority gap exists for, and it is measured on this guest rather than
+argued.
 
 ## What runs
 
@@ -55,16 +57,16 @@ outside the envelope (the envelope rule), and the safety loop itself is killed
 <!-- ledger:start -->
 | Condition | n | min | median | p95 | max |
 |---|---|---|---|---|---|
-| planner killed, priority isolated | 4 | 2.71 ms | 3.33 ms | 4.90 ms | 4.90 ms |
-| planner killed, no isolation | 3 | 2.86 ms | 3.26 ms | 3.65 ms | 3.65 ms |
-| planner stalled, priority isolated | 3 | 2.89 ms | 7.04 ms | 10.92 ms | 10.92 ms |
-| planner stalled, no isolation | 3 | 8.86 ms | 10.73 ms | 10.98 ms | 10.98 ms |
-| rogue command, priority isolated | 3 | 3.87 ms | 4.80 ms | 7.77 ms | 7.77 ms |
-| rogue command, no isolation | 3 | 3.92 ms | 5.87 ms | 5.93 ms | 5.93 ms |
-| safety loop killed, watchdog only | 3 | 2.94 ms | 3.00 ms | 4.98 ms | 4.98 ms |
-| **all stops** | **22** | **2.71 ms** | **4.36 ms** | **10.92 ms** | **10.98 ms** |
+| planner killed, priority isolated | 3 | 2.93 ms | 3.26 ms | 3.75 ms | 3.75 ms |
+| planner killed, no isolation | 3 | 3.15 ms | 3.39 ms | 3.97 ms | 3.97 ms |
+| planner stalled, priority isolated | 3 | 6.90 ms | 7.85 ms | 10.85 ms | 10.85 ms |
+| planner stalled, no isolation | 3 | 7.82 ms | 10.78 ms | 13.85 ms | 13.85 ms |
+| rogue command, priority isolated | 3 | 3.84 ms | 4.89 ms | 7.88 ms | 7.88 ms |
+| rogue command, no isolation | 3 | 5.88 ms | 6.89 ms | 7.30 ms | 7.30 ms |
+| safety loop killed, watchdog only | 3 | 2.35 ms | 3.05 ms | 4.13 ms | 4.13 ms |
+| **all stops** | **24** | **2.35 ms** | **6.38 ms** | **10.85 ms** | **13.85 ms** |
 
-Build `adfeffe`, run `49174961814`: 21 runs of the guest, 22 stops at the actuator, every one of them inside the 20 ms deadline. The same numbers are published as `runs.json` next to the interface.
+Build `bc492b7`, run `49463008740`: 24 runs of the guest over the polite matrix, 24 stops at the actuator, every one of them inside the 20 ms deadline. The never-yielding runs are counted separately, above. The same numbers are published as `runs.json` next to the interface.
 
 <!-- ledger:end -->
 
@@ -78,17 +80,15 @@ check tick.
 
 The recorded runs use a hog that yields for 100 microseconds in every
 millisecond, and that politeness is why the control run still meets its
-deadline. A load that never yields is the case the priority gap actually
-exists for, so it was tried: `--fault harsh` runs the same timeline with
-`loadgen --yield-us 0`.
+deadline under the ordinary faults. A load that never yields is the case the
+priority gap exists for, so the timeline now runs it as well: `--fault harsh`
+with `loadgen --yield-us 0`, once with the gap and once without.
 
-The guest printed the line that opens that run and then nothing at all. The
-safety loop at priority 60 kept its deadline; the serial console, which sits
-below the hog, did not survive to say so, and the harness gave up after
-twenty-five minutes of silence and killed the guest. A load that never yields
-takes the evidence with it. That is why the recorded runs are polite, and it
-is why this entry does not quote a number for the case it cannot show. The
-mode stays in the launcher for anyone who wants to watch it happen.
+With the gap the loop woke 1,304 times where 1,240 were due in a 12.09 s
+window, and its worst stop was 11.91 ms. With the gap removed the same load
+left it 71 wakes of 1,209 and the stop decision came 11.9 seconds after the
+fault. Both runs left a recording, so this case is measured now rather than
+described, and the recording is the one published next to the interface.
 
 ### What the priority gap does buy
 
