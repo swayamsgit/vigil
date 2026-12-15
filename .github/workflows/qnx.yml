@@ -382,15 +382,17 @@ jobs:
       - name: Upload the replay site
         # A page with no ledger and no recording is not a page, and publishing
         # one would blank the live site.
+        # This used to continue on error, which is how a failed upload shipped
+        # nothing and looked like a success: the deploy then failed with "no
+        # artifacts named github-pages" and the live page quietly stayed on the
+        # previous build. A publish that did not happen has to say so.
         if: always() && github.ref == 'refs/heads/main' && steps.assemble.outputs.publish == 'true'
-        continue-on-error: true
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
       - name: Publish the replay site
         if: always() && github.ref == 'refs/heads/main' && steps.assemble.outputs.publish == 'true'
-        continue-on-error: true
         uses: actions/deploy-pages@v4
 
       - name: Verify the live page dates itself to this build
