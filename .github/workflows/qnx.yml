@@ -220,15 +220,15 @@ jobs:
           say "chrome=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || echo none)"
           say "ffmpeg=$(command -v ffmpeg || echo none)"
           say "xvfb=$(command -v Xvfb || echo none)"
-          sudo apt-get install -y -qq xvfb >>"$GITHUB_WORKSPACE/ui/recording.txt" 2>&1 || \
+          sudo apt-get install -y -qq xvfb ffmpeg >>"$GITHUB_WORKSPACE/ui/recording.txt" 2>&1 || \
             { sudo apt-get update -qq >>"$GITHUB_WORKSPACE/ui/recording.txt" 2>&1; \
-              sudo apt-get install -y xvfb >>"$GITHUB_WORKSPACE/ui/recording.txt" 2>&1; }
+              sudo apt-get install -y xvfb ffmpeg >>"$GITHUB_WORKSPACE/ui/recording.txt" 2>&1; }
           say "xvfb after install=$(command -v Xvfb || echo none)"
           Xvfb :99 -screen 0 1600x900x24 > "$RUNNER_TEMP/xvfb.log" 2>&1 &
           XPID=$!
           export DISPLAY=:99
           for i in $(seq 1 20); do
-            if DISPLAY=:99 xdpyinfo >/dev/null 2>&1; then say "display up after ${i}s"; break; fi
+            if DISPLAY=:99 xdpyinfo >/dev/null 2>&1 || [ -S /tmp/.X11-unix/X99 ]; then say "display up after ${i}s"; break; fi
             sleep 1
           done
           DISPLAY=:99 xdpyinfo 2>&1 | head -3 >> "$GITHUB_WORKSPACE/ui/recording.txt" || say "no display"
