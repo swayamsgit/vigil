@@ -209,6 +209,38 @@ jobs:
             fi
             sleep 2
           done
+          # ---- footage for the submission video -------------------------
+          # The guest's own interface, live in a browser, with its serial
+          # console beside it. Both panes read the running guest: the page
+          # through /telemetry.json, the console through the log qemu is
+          # writing. Nothing on that screen is drawn after the fact.
+          sudo apt-get install -y -qq xvfb >/dev/null 2>&1 || true
+          Xvfb :99 -screen 0 1600x900x24 >/dev/null 2>&1 &
+          XPID=$!
+          export DISPLAY=:99
+          mkdir -p "$RUNNER_TEMP/rec"
+          cp "$GITHUB_WORKSPACE/ui/beat.html" "$RUNNER_TEMP/rec/" 2>/dev/null || true
+          echo 'PCFkb2N0eXBlIGh0bWw+PG1ldGEgY2hhcnNldD11dGYtOD48Ym9keSBzdHlsZT0ibWFyZ2luOjA7YmFja2dyb3VuZDojMDAwO2NvbG9yOiNkOWQ5ZDk7Zm9udDoxM3B4LzEuNDUgdWktbW9ub3NwYWNlLE1lbmxvLG1vbm9zcGFjZSI+PHByZSBpZD1wIHN0eWxlPSJtYXJnaW46MDtwYWRkaW5nOjE0cHg7d2hpdGUtc3BhY2U6cHJlLXdyYXA7d29yZC1icmVhazpicmVhay1hbGwiPjwvcHJlPjxzY3JpcHQ+c2V0SW50ZXJ2YWwoZnVuY3Rpb24oKXtmZXRjaCgnL2NvbnNvbGUudHh0Jyx7Y2FjaGU6J25vLXN0b3JlJ30pLnRoZW4oZnVuY3Rpb24ocil7cmV0dXJuIHIudGV4dCgpfSkudGhlbihmdW5jdGlvbih0KXt2YXIgcD1kb2N1bWVudC5nZXRFbGVtZW50QnlJZCgncCcpO2lmKHAudGV4dENvbnRlbnQhPT10KXtwLnRleHRDb250ZW50PXQ7d2luZG93LnNjcm9sbFRvKDAsZG9jdW1lbnQuYm9keS5zY3JvbGxIZWlnaHQpfX0pLmNhdGNoKGZ1bmN0aW9uKCl7fSl9LDUwMCk7PC9zY3JpcHQ+' | base64 -d > "$RUNNER_TEMP/rec/console.html"
+          echo 'aW1wb3J0IGh0dHAuc2VydmVyLCBzb2NrZXRzZXJ2ZXIsIHVybGxpYi5yZXF1ZXN0LCBvcwpVSSA9IG9zLmVudmlyb24uZ2V0KCdVSV9ESVInLCAnLicpClNFUklBTCA9IG9zLmVudmlyb24uZ2V0KCdTRVJJQUwnLCAnJykKY2xhc3MgSChodHRwLnNlcnZlci5TaW1wbGVIVFRQUmVxdWVzdEhhbmRsZXIpOgogICAgZGVmIF9faW5pdF9fKHNlbGYsICphLCAqKmspOiBzdXBlcigpLl9faW5pdF9fKCphLCBkaXJlY3Rvcnk9VUksICoqaykKICAgIGRlZiBkb19HRVQoc2VsZik6CiAgICAgICAgaWYgc2VsZi5wYXRoLnN0YXJ0c3dpdGgoJy90ZWxlbWV0cnkuanNvbicpOgogICAgICAgICAgICB0cnk6CiAgICAgICAgICAgICAgICB3aXRoIHVybGxpYi5yZXF1ZXN0LnVybG9wZW4oJ2h0dHA6Ly8xMjcuMC4wLjE6MTgwODAvdGVsZW1ldHJ5Lmpzb24nLCB0aW1lb3V0PTIpIGFzIHI6CiAgICAgICAgICAgICAgICAgICAgYm9keSA9IHIucmVhZCgpCiAgICAgICAgICAgICAgICBzZWxmLnNlbmRfcmVzcG9uc2UoMjAwKTsgc2VsZi5zZW5kX2hlYWRlcignQ29udGVudC1UeXBlJywgJ2FwcGxpY2F0aW9uL2pzb24nKQogICAgICAgICAgICAgICAgc2VsZi5zZW5kX2hlYWRlcignQ29udGVudC1MZW5ndGgnLCBzdHIobGVuKGJvZHkpKSk7IHNlbGYuZW5kX2hlYWRlcnMoKQogICAgICAgICAgICAgICAgc2VsZi53ZmlsZS53cml0ZShib2R5KQogICAgICAgICAgICBleGNlcHQgRXhjZXB0aW9uOgogICAgICAgICAgICAgICAgc2VsZi5zZW5kX3Jlc3BvbnNlKDUwMyk7IHNlbGYuZW5kX2hlYWRlcnMoKQogICAgICAgICAgICByZXR1cm4KICAgICAgICBpZiBzZWxmLnBhdGguc3RhcnRzd2l0aCgnL2NvbnNvbGUudHh0Jyk6CiAgICAgICAgICAgIHRyeToKICAgICAgICAgICAgICAgIHdpdGggb3BlbihTRVJJQUwsICdyYicpIGFzIGZoOgogICAgICAgICAgICAgICAgICAgIGZoLnNlZWsoMCwgMik7IHNpemUgPSBmaC50ZWxsKCk7IGZoLnNlZWsobWF4KDAsIHNpemUgLSA2MDAwKSkKICAgICAgICAgICAgICAgICAgICBib2R5ID0gZmgucmVhZCgpCiAgICAgICAgICAgIGV4Y2VwdCBFeGNlcHRpb246CiAgICAgICAgICAgICAgICBib2R5ID0gYicnCiAgICAgICAgICAgIHNlbGYuc2VuZF9yZXNwb25zZSgyMDApOyBzZWxmLnNlbmRfaGVhZGVyKCdDb250ZW50LVR5cGUnLCAndGV4dC9wbGFpbjsgY2hhcnNldD11dGYtOCcpCiAgICAgICAgICAgIHNlbGYuc2VuZF9oZWFkZXIoJ0NvbnRlbnQtTGVuZ3RoJywgc3RyKGxlbihib2R5KSkpOyBzZWxmLmVuZF9oZWFkZXJzKCkKICAgICAgICAgICAgc2VsZi53ZmlsZS53cml0ZShib2R5KQogICAgICAgICAgICByZXR1cm4KICAgICAgICByZXR1cm4gc3VwZXIoKS5kb19HRVQoKQogICAgZGVmIGxvZ19tZXNzYWdlKHNlbGYsICphKTogcGFzcwpzb2NrZXRzZXJ2ZXIuVENQU2VydmVyLmFsbG93X3JldXNlX2FkZHJlc3MgPSBUcnVlCndpdGggc29ja2V0c2VydmVyLlRDUFNlcnZlcigoJzEyNy4wLjAuMScsIDE4MDgxKSwgSCkgYXMgczogcy5zZXJ2ZV9mb3JldmVyKCkK' | base64 -d > "$RUNNER_TEMP/live.py"
+          UI_DIR="$RUNNER_TEMP/rec" SERIAL="$RUNNER_TEMP/serial.log" \
+            python3 "$RUNNER_TEMP/live.py" >/dev/null 2>&1 &
+          LPID=$!
+          sleep 2
+          google-chrome --no-sandbox --user-data-dir="$RUNNER_TEMP/c1" \
+            --window-position=0,0 --window-size=900,880 --app=http://127.0.0.1:18081/beat.html \
+            >/dev/null 2>&1 &
+          C1=$!
+          google-chrome --no-sandbox --user-data-dir="$RUNNER_TEMP/c2" \
+            --window-position=900,0 --window-size=700,880 --app=http://127.0.0.1:18081/console.html \
+            >/dev/null 2>&1 &
+          C2=$!
+          sleep 6
+          ffmpeg -y -loglevel error -f x11grab -framerate 20 -video_size 1600x900 -i :99 \
+            -t 430 -c:v libx264 -preset veryfast -crf 26 -pix_fmt yuv420p \
+            "$GITHUB_WORKSPACE/ui/demo-raw.mp4" >/dev/null 2>&1 &
+          VPID=$!
+          echo "recording the guest's interface and console to ui/demo-raw.mp4"
+
           if curl -fsSL -o "$RUNNER_TEMP/cloudflared" \
                https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64; then
             chmod +x "$RUNNER_TEMP/cloudflared"
@@ -244,6 +276,11 @@ jobs:
             fi
             sleep 10
           done
+          sleep 2
+          kill "$VPID" 2>/dev/null || true
+          sleep 3
+          kill "$C1" "$C2" "$LPID" "$XPID" 2>/dev/null || true
+          ls -l "$GITHUB_WORKSPACE/ui/demo-raw.mp4" || echo "no footage this run"
           kill "$RECORDER" 2>/dev/null || true
           [ -f "$RUNNER_TEMP/tunnel.pid" ] && kill "$(cat "$RUNNER_TEMP/tunnel.pid")" 2>/dev/null || true
           kill "$(cat "$RUNNER_TEMP/qemu.pid")" 2>/dev/null || true
