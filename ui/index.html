@@ -435,6 +435,15 @@ pre.code .cm{color:#3F424A}
   .bar .r span:last-child{display:inline}
 }
 </style>
+<style id="idxfig">
+/* ---------- 15 Dec: the index carries a figure ---------- */
+.idx .ix{grid-template-columns:56px 1fr auto}
+.idx .ixv{color:var(--dim2);font-size:10px;letter-spacing:.06em;font-variant-numeric:tabular-nums;
+  white-space:nowrap;align-self:baseline}
+.idx .ix.on .ixv{color:#2E4BFF}
+.hstrip .hs-s{margin-top:9px}
+@media (max-width:760px){.idx .ix{grid-template-columns:48px 1fr auto}.idx .ixv{font-size:9px}}
+</style>
 </head>
 <body>
 <div class="grain"></div>
@@ -1462,5 +1471,47 @@ setTimeout(f,900);
 /* a phone cannot scroll a panel into existence: the frame it gets is the stopped one */
 (function(){ if(innerWidth<760){ var p=document.querySelector('#mech p.sub');
   if(p) p.textContent="The rail is the planner's heartbeat at 20 Hz; three missed beats is a stop; the deadline is the one printed above. This is the frame after the stop."; } })();
+</script>
+
+<script>
+/* ---- 15 Dec: one figure per index row, read from the ledger ---- */
+(function(){
+  (async function(){
+    let R; try{ R=await (await fetch('runs.json')).json(); }catch(e){ return; }
+    const ctlCfgs=new Set(Object.entries(R.starvation||{}).filter(([,v])=>v.result!=='HELD').map(([k])=>k));
+    const isSup=s=>s.role?s.role==='supervised':!ctlCfgs.has(s.cfg);
+    const stops=[], ctlStops=[];
+    R.runs.forEach(r=>r.stops.forEach(st=>{ (isSup({role:r.role,cfg:r.cfg})?stops:ctlStops).push(st.latency_ms); }));
+    const iso=R.starvation&&R.starvation['harsh-iso'], ctl=R.starvation&&R.starvation['harsh-control'];
+    const f=v=>Number(v).toFixed(2);
+    const worst=Math.max(...stops), lo=Math.min(...stops);
+    const ctlWorst=ctlStops.length?Math.max(...ctlStops):R.summary.control_worst_ms;
+    const figs={
+      '#stop':  f(worst)+' ms',
+      '#record':R.summary.total_stops+' stops',
+      '#mech':  'five steps',
+      '#fail':  (ctl&&ctl.ticks_expected)?Math.round(100*ctl.ticks/ctl.ticks_expected)+' percent':'—',
+      '#cmp':   (ctlWorst/1000).toFixed(2)+' s',
+      '#dist':  f(lo)+'–'+f(worst)+' ms',
+      '#env':   'one guest',
+      '#code':  'four lines',
+      '#qnx':   (iso?iso.ticks.toLocaleString('en-US')+' of '+iso.ticks_expected.toLocaleString('en-US'):'—'),
+      '#run':   R.runs.length+' runs',
+      '#guard': (R.summary.by_reason&&R.summary.by_reason.watchdog)?R.summary.by_reason.watchdog.n+' stops':'—',
+      '#after': 'refused',
+      '#hard':  'nothing yet',
+      '#rules': 'four rules',
+      '#close': stops.length+' of '+stops.length,
+      '#who':   'QNX 8.0'
+    };
+    document.querySelectorAll('.idx .ix').forEach(a=>{
+      const k=a.getAttribute('href');
+      if(figs[k]&&!a.querySelector('.ixv')){
+        const sp=document.createElement('span'); sp.className='ixv'; sp.textContent=figs[k];
+        a.appendChild(sp);
+      }
+    });
+  })();
+})();
 </script>
 </body></html>
