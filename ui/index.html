@@ -310,13 +310,106 @@ pre.code .cm{color:#3F424A}
 .rl .cd{font-size:10.5px;color:var(--mid)}
 .rl .ds{font-size:10.5px;line-height:1.7;color:var(--dim)}
 @media(max-width:900px){.idx{grid-template-columns:1fr;gap:0}.rl{grid-template-columns:34px 1fr;gap:8px}.rl .cd,.rl .ds{grid-column:2}}
-</style></head>
+</style><style id="static-responsive">
+/* ---------- 15 Dec: static, responsive, denser ---------- */
+[data-rev],#tbl tr.lr,.rig .node,.chips .chip{opacity:1!important;transform:none!important}
+.hero{padding:calc(44px + clamp(10px,1.6vw,26px)) clamp(16px,3vw,44px) clamp(18px,2.6vw,40px);
+  display:grid;grid-template-columns:minmax(0,1.15fr) minmax(240px,0.85fr);
+  grid-template-areas:"gut spec" "word word" "arm say" "arm num";
+  column-gap:clamp(18px,3.4vw,56px);row-gap:0;align-items:start}
+.hero .gut{position:static;width:auto;top:auto;left:auto;grid-area:gut}
+.hero .spec{position:static;left:auto;top:auto;right:auto;grid-area:spec;text-align:left;display:flex;flex-wrap:wrap;
+  gap:4px 22px;justify-content:flex-end;font-size:9.5px;line-height:1.9}
+.hero .word{position:static;left:auto;top:auto;grid-area:word;
+  font-size:clamp(76px,24vw,368px);line-height:.78;margin:2px 0 clamp(6px,1vw,18px);letter-spacing:-.055em}
+.hero .arm{position:static;left:auto;top:auto;grid-area:arm;width:100%;max-width:100%;
+  max-height:min(56vh,500px);object-fit:cover;object-position:50% 40%;transform:none!important;align-self:start}
+.hero .say{position:static;left:auto;right:auto;top:auto;grid-area:say;max-width:470px}
+.hero .say .big{font-size:clamp(17px,1.55vw,22px)}
+.hero .num{position:static;left:auto;right:auto;bottom:auto;grid-area:num;text-align:right;
+  align-self:end;margin-top:clamp(10px,2vw,30px)}
+.hero .num .v{font-size:clamp(56px,7.2vw,146px)}
+.tblwrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+
+@media (max-width:760px){
+  .bar{position:relative;padding:0 14px;font-size:8px;height:38px}
+  .hero{grid-template-columns:1fr;grid-template-areas:"gut" "word" "arm" "say" "spec" "num";row-gap:12px;padding:52px 16px 26px}
+  .hero .spec{justify-content:flex-start;font-size:8px;gap:2px 16px;line-height:1.8}
+  .hero .word{font-size:clamp(62px,21vw,150px);margin:0}
+  .hero .arm{max-height:46vh;object-position:50% 38%}
+  .hero .say{max-width:none}
+  .hero .num{text-align:left;margin-top:4px}
+  .hero .num .v{font-size:58px}
+  section{padding:40px 16px 26px}
+  section .gut{position:static;display:flex;gap:10px;align-items:baseline;width:auto;margin-bottom:10px;
+    font-size:8px;letter-spacing:.12em;line-height:1.6}
+  section .gut b{display:inline}
+  .eyebrow{font-size:8px;letter-spacing:.16em}
+  h2{font-size:clamp(19px,5.6vw,26px);line-height:1.16}
+  .sub{font-size:11.5px;line-height:1.75}
+  .replay{grid-template-columns:1fr;gap:20px}
+  .reads,.reads3{grid-template-columns:1fr 1fr;gap:12px}
+  .cmp .crow{grid-template-columns:1fr;gap:6px}
+  .codewrap,.who,.rig,.chips,.fixes,.ar,.kmh,.kr,.ord,.hd{grid-template-columns:1fr}
+  .cnum{grid-template-columns:1fr 1fr;gap:16px}
+  .cnum .n .v{font-size:26px}
+  .stage{height:auto}
+  .steps{display:flex;flex-wrap:wrap;gap:6px}
+  pre.code{font-size:9.5px;overflow-x:auto}
+  #tbl{min-width:640px}
+  .sig{grid-template-columns:1fr;gap:14px;padding:30px 16px}
+  .closeline{font-size:24px}
+  .prio .pr span:last-child{display:none}
+}
+</style>
+<style id="dense">
+/* ---------- 15 Dec: the running header, the ledger tables, the ladder ---------- */
+.bar .r span.here{display:inline}
+@media (max-width:760px){.bar .r span.here{display:none}}
+.ledger{width:100%;border-collapse:collapse;font-size:11px;line-height:1.5;font-variant-numeric:tabular-nums}
+.ledger th{font-size:8.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim2);font-weight:400;
+  text-align:left;padding:0 12px 8px 0;border-bottom:1px solid var(--line);white-space:nowrap}
+.ledger td{padding:7px 12px 7px 0;border-bottom:1px solid rgba(255,255,255,.06);color:var(--mid);white-space:nowrap}
+.ledger th.n,.ledger td.n{text-align:right}
+.ledger td.hi{color:var(--ink)}
+.ledger tr.miss td{color:var(--mid)}
+.ledger tr.miss td.hi{color:var(--ink)}
+.ledger td.st{text-transform:uppercase;letter-spacing:.12em;font-size:8.5px;color:var(--dim2)}
+.ledger tr.miss td.st{color:#2E4BFF}
+.ledger th:last-child,.ledger td:last-child{width:100%;padding:0}
+.tblhead{font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim2);margin:36px 0 12px}
+.prio .pr{cursor:pointer;outline:none}
+.prio .pr .bar{display:block!important;position:relative!important;height:10px;background:rgba(255,255,255,.08)}
+.prio .pr .bar i{display:block;position:absolute;left:0;top:0;bottom:0}
+#tblRuns th:nth-child(1),#tblRuns td:nth-child(1){width:56px}
+#tblRuns th:nth-child(2),#tblRuns td:nth-child(2){width:170px}
+#tblRuns th:nth-child(3),#tblRuns td:nth-child(3){width:110px}
+#tblRuns th:nth-child(4),#tblRuns td:nth-child(4){width:70px}
+#tblRuns th:nth-child(5),#tblRuns td:nth-child(5){width:110px}
+#tblRuns th:nth-child(6),#tblRuns td:nth-child(6){width:110px}
+#tblStops th:nth-child(1),#tblStops td:nth-child(1){width:56px}
+#tblStops th:nth-child(2),#tblStops td:nth-child(2){width:170px}
+#tblStops th:nth-child(3),#tblStops td:nth-child(3){width:190px}
+#tblStops th:nth-child(4),#tblStops td:nth-child(4){width:110px}
+#tblStops th:nth-child(5),#tblStops td:nth-child(5){width:140px}
+.prio .pr.sel b{color:#2E4BFF}
+.prio .pr.sel .bar i{background:#2E4BFF}
+.prio .pr.sel span{color:var(--ink)}
+.prio .pr.above{opacity:.40}
+.prio .pr:focus-visible{outline:1px solid #2E4BFF;outline-offset:3px}
+#prioNote{min-height:3.4em;margin-top:16px}
+@media (max-width:760px){.ledger{min-width:560px}
+  #tbl th:nth-child(3),#tbl td:nth-child(3){display:none}
+  #tbl{min-width:0}
+  #tbl td,#tbl th{padding-right:8px}}
+</style>
+</head>
 <body>
 <div class="grain"></div>
 
 <div class="bar">
   <div><b>VIGIL</b> / SUPERVISOR 60 / QNX 8.0</div>
-  <div class="r"><span>STATE <b id="state">ARMED</b></span><span>UPTIME <b>00:04:12</b></span><span>LAST STOP <b id="last">—</b></span></div>
+  <div class="r"><span class="here">HERE <b id="here">0001 · ARM</b></span><span>STATE <b id="state">ARMED</b></span><span>UPTIME <b>00:04:12</b></span><span>LAST STOP <b id="last">—</b></span></div>
 </div>
 
 <header class="hero">
@@ -388,7 +481,11 @@ pre.code .cm{color:#3F424A}
   <div class="eyebrow">entry 0003 — record</div>
   <h2 id="mhead"></h2>
   <p class="sub" id="msub"></p>
-  <table id="tbl"></table>
+  <div class="tblwrap"><table id="tbl"></table></div>
+  <div class="tblhead">every run this build made</div>
+  <div class="tblwrap"><table class="ledger" id="tblRuns"></table></div>
+  <div class="tblhead">every stop, in the order they happened</div>
+  <div class="tblwrap"><table class="ledger" id="tblStops"></table></div>
 </section>
 
 
@@ -622,6 +719,7 @@ pre.code .cm{color:#3F424A}
     <div class="pr"><b>55</b><div class="bar"><i style="width:87%"></i></div><span>loadgen — the CPU hog</span></div>
     <div class="pr"><b>20</b><div class="bar"><i style="width:32%"></i></div><span>vision · uiserver</span></div>
   </div>
+  <p class="sub" id="prioNote">Touch a priority. The rows above it can preempt it; the numbers are this build\'s.</p>
   <div class="km">
     <div class="kmh"><span>the mechanism</span><span>what it buys here</span></div>
     <div class="kr" data-rev><div class="m">fixed-priority scheduling<em>SCHED_FIFO 60, above the 55 spinner and the 20 planner</em></div><div class="b">the loop is never descheduled by anything allowed to fail</div></div>
@@ -887,21 +985,7 @@ async function boot(){
   $('last').textContent=fmt(lat)+' ms';
   $('w1').textContent=fmt(lat); $('w2').textContent=dl;
 
-  render(RED?1e6:0);
-  /* The clock. Without it the page renders the frame at t=0 and stays there:
-     the wordmark never opens, the number reads 0.00 ms and the header says
-     ARMED, while the line underneath says what the worst stop was. The
-     timeline is 2.4 s to the stop, then four seconds of stillness, then it
-     rests on the stopped frame. Reduced motion gets the last frame, once. */
-  if(RED) return;
-  let t0=null;
-  const tick=now=>{
-    if(t0===null) t0=now;
-    const t=(now-t0)/1000;
-    render(t);
-    if(t<TF+4) requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
+  render(TF);
 }
 
 const TF=2.4, LAG=0.18, PUSH=0.055;
@@ -912,14 +996,9 @@ function render(t){
   if(!S) return;
   const lat=S.feat.latency_ms;
   const p=Math.min(t,TF)/TF;
-  const sh=t<TF?0:shudder(t-TF);
-  const sc=1+PUSH*p;
-  $('arm').style.transform='translate('+(-14*p+sh*4).toFixed(2)+'px,'+(6*p+sh*2.4).toFixed(2)+'px) scale('+sc.toFixed(4)+')';
-  const pw=Math.max(0,Math.min(t,TF)-LAG)/TF;
-  const wd=t>=TF?122:80+32*pw;
-  $('word').style.fontVariationSettings="'wght' 900,'wdth' "+wd.toFixed(2);
-  const cT=clamp((t-(TF+0.18))/0.6,0,1);
-  $('v').innerHTML=fmt(lat*eo(cT))+'<u>ms</u>';
+  /* Static: the frame is the settled one. No push, no width-axis travel, no
+     shudder after the stop. The page states the result; it does not act it out. */
+  $('v').innerHTML=fmt(lat)+'<u>ms</u>';
   $('num').classList.toggle('live',t>=TF);
   if(t>=TF){ $('state').textContent='STOPPED'; $('last').textContent=fmt(lat)+' ms'; }
   else { $('state').textContent='ARMED'; $('last').textContent='—'; }
@@ -954,7 +1033,7 @@ for(let i=0;i<3;i++){
 const tickEls=[...gT.children], missEls=[...gM.children];
 
 function setStage(n){
-  if(RED) n=4;
+  if(RED||innerWidth<760) n=4;
   const st=$('steps'); if(st) [...st.children].forEach((e,i)=>e.classList.toggle('on',i<=n));
   $('notice').style.opacity = n>=2?1:0;
   $('stopline').style.opacity = n>=2?1:0;
@@ -1122,13 +1201,7 @@ function frame(){
     el.style.opacity=el._m.toFixed(3);
     el.style.transform='translateY('+((1-el._m)*10).toFixed(2)+'px)';
   });
-  document.querySelectorAll('.prio .pr .bar i').forEach((el,i)=>{
-    if(el.dataset.w===undefined){el.dataset.w=el.style.width||'100%';el.style.width='0%';}
-    const r=el.getBoundingClientRect();
-    const t=RED?1:clamp((vh*0.90-r.top)/(vh*0.22)-i*0.10,0,1);
-    el._m=Math.max(el._m||0,t);
-    el.style.width=(parseFloat(el.dataset.w)*el._m).toFixed(2)+'%';
-  });
+  /* the bars stand at the widths the launch gives them; nothing grows on scroll */
   const cl=$('close');
   if(cl&&R){
     const r=cl.getBoundingClientRect();
@@ -1137,8 +1210,8 @@ function frame(){
     const vals=[(su.all||{}).n||su.runs,su.worst_ms,su.median_ms,(R.starvation['harsh-iso']||{}).ticks||0];
     cN.forEach((el,i)=>{
       if(!el) return;
-      const v=vals[i],p=clamp((t-i*0.12)*2,0,1);
-      el.textContent=i===3?Math.round(v*p).toLocaleString('en-US'):(i===0?Math.round(v*p):(v*p).toFixed(2));
+      const v=vals[i];
+      el.textContent=i===3?Math.round(v).toLocaleString('en-US'):(i===0?Math.round(v):Number(v).toFixed(2));
     });
   }
 }
@@ -1211,4 +1284,81 @@ setTimeout(f,900);
 })();
 </script>
 <script>addEventListener('DOMContentLoaded',function(){var a=document.getElementById('arm'),s=document.getElementById('shot');if(a&&s&&a.src)s.src=a.src;});</script>
+
+<script>
+/* ---- 15 Dec: the page says where you are, the ledger says what happened ---- */
+(function(){
+  const here=document.getElementById('here');
+  const els=[document.querySelector('.hero')].concat([...document.querySelectorAll('section[id]')]).filter(Boolean);
+  const io=new IntersectionObserver(es=>{
+    const vis=es.filter(e=>e.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top);
+    if(!vis.length||!here) return;
+    const el=vis[0].target;
+    const b=el.querySelector('.gut b'), i=el.querySelector('.gut i:last-of-type');
+    if(b&&i) here.textContent=b.textContent.trim()+' · '+i.textContent.trim();
+  },{rootMargin:'-8% 0px -82% 0px'});
+  els.forEach(el=>io.observe(el));
+
+  const f=v=>v>=1000?(v/1000).toFixed(2)+' s':Number(v).toFixed(2);
+  const nf=v=>Number(v).toLocaleString('en-US');
+
+  (async function(){
+    let R; try{ R=await (await fetch('runs.json')).json(); }catch(e){ return; }
+    const runs=R.runs, dl=R.deadline_ms;
+
+    const tr=document.getElementById('tblRuns');
+    if(tr){
+      let h='<tr><th class="n">run</th><th>condition</th><th>fault</th><th class="n">stops</th><th class="n">worst stop</th><th class="n">detected</th><th class="st">result</th><th></th></tr>';
+      runs.forEach((r,i)=>{
+        const w=r.stops.length?Math.max(...r.stops.map(s=>s.latency_ms)):0;
+        h+='<tr class="'+(r.result==='HELD'?'':'miss')+'"><td class="n">'+(i+1)+'</td><td>'+r.cfg+'</td><td>'+(r.fault||'—')+
+           '</td><td class="n">'+r.stops.length+'</td><td class="n hi">'+(w?f(w):'—')+'</td><td class="n">'+
+           (r.detect_ms!=null?f(r.detect_ms):'—')+'</td><td class="st">'+String(r.result).toLowerCase()+'</td><td></td></tr>';
+      });
+      tr.innerHTML=h;
+    }
+
+    const ts=document.getElementById('tblStops');
+    if(ts){
+      let h='<tr><th class="n">#</th><th>condition</th><th>reason</th><th class="n">v before</th><th class="n">at the actuator</th><th class="st">run</th><th></th></tr>';
+      let k=0;
+      runs.forEach(r=>r.stops.forEach(st=>{
+        k++;
+        h+='<tr class="'+(r.result==='HELD'?'':'miss')+'"><td class="n">'+k+'</td><td>'+r.cfg+'</td><td>'+
+           (st.reason_name||st.reason)+'</td><td class="n">'+(st.v_before!=null?Number(st.v_before).toFixed(2)+' m/s':'—')+
+           '</td><td class="n hi">'+f(st.latency_ms)+'</td><td class="st">'+String(r.result).toLowerCase()+'</td><td></td></tr>';
+      }));
+      ts.innerHTML=h;
+    }
+
+    const prio=document.querySelector('.prio');
+    const note=document.getElementById('prioNote');
+    if(prio&&note){
+      const iso=R.starvation&&R.starvation['harsh-iso'], ctl=R.starvation&&R.starvation['harsh-control'];
+      const prs=[...prio.querySelectorAll('.pr')];
+      const show=p=>{
+        const pr=parseInt(p.querySelector('b').textContent,10);
+        prs.forEach(q=>{
+          const qp=parseInt(q.querySelector('b').textContent,10);
+          q.classList.toggle('sel',q===p);
+          q.classList.toggle('above',qp>pr);
+        });
+        if(pr>=60&&iso){
+          note.innerHTML='At '+pr+' the loop sits above everything allowed to fail. In the '+(iso.window_ms/1000).toFixed(2)+
+            ' s window it woke <b>'+nf(iso.ticks)+'</b> times where <b>'+nf(iso.ticks_expected)+'</b> were due, and the worst supervised stop was <b>'+
+            Number(R.summary.worst_ms).toFixed(2)+' ms</b> of a '+dl+' ms deadline.';
+        }else if(pr<60&&ctl){
+          note.innerHTML='At '+pr+' the loop sits below the hog. Same window: <b>'+nf(ctl.ticks)+'</b> wakes of '+nf(ctl.ticks_expected)+
+            ', and the stop reached the actuator <b>'+(Number(R.summary.control_worst_ms)/1000).toFixed(2)+' s</b> after the fault. That is the control run.';
+        }
+      };
+      prs.forEach(p=>{
+        p.setAttribute('tabindex','0'); p.setAttribute('role','button');
+        ['mouseenter','focus','click'].forEach(ev=>p.addEventListener(ev,()=>show(p)));
+      });
+      if(prs[1]) show(prs[1]);
+    }
+  })();
+})();
+</script>
 </body></html>
